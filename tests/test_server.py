@@ -11,7 +11,7 @@ from app.store import Store
 from test_service import ANSWERS, CSV, Clock
 
 ROOT = Path(__file__).resolve().parent.parent
-PIN = "482915"
+PIN = "48291537"
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; "
        "frame-ancestors 'none'")
 
@@ -221,11 +221,11 @@ class Auth(Base):
         self.assertEqual(sorted(statuses), [401] * 5 + [429] * 7)
 
     def test_bad_login_input(self):
-        for body in ({}, {"operator_id": "op 1", "pin": PIN}, {"operator_id": "op1", "pin": 482915},
+        for body in ({}, {"operator_id": "op 1", "pin": PIN}, {"operator_id": "op1", "pin": 48291537},
                      {"operator_id": ["x"], "pin": PIN}):
             with self.subTest(body):
                 self.assertEqual(self.call("POST", "/api/cafe/login", body)[0], 400)
-        self.assertEqual(self.call("POST", "/api/cafe/login", {"operator_id": "op1", "pin": "४८२९१५"})[0], 401)
+        self.assertEqual(self.call("POST", "/api/cafe/login", {"operator_id": "op1", "pin": "४८२९१५३७"})[0], 401)
 
 
 class Errors(Base):
@@ -564,17 +564,18 @@ class Hardening(Base):
         self.assertEqual(self.guess("192.0.2.7", PIN), 200)
 
     def test_short_pin_is_refused(self):
-        for pin in ("", "1", "12345"):
+        for pin in ("", "1", "123456", "1234567"):
             with self.subTest(pin), self.assertRaises(ValueError):
                 make_server(self.svc, "127.0.0.1", 0, pin)
-        env = {"CAFE_OPERATOR_PIN": "31337", "PORT": "0", "DB_PATH": str(self.tmp / "m.db")}
+        make_server(self.svc, "127.0.0.1", 0, "12345678").server_close()
+        env = {"CAFE_OPERATOR_PIN": "3133731", "PORT": "0", "DB_PATH": str(self.tmp / "m.db")}
         out = io.StringIO()
         with mock.patch.dict(os.environ, env), mock.patch.object(entry, "load_env"), redirect_stdout(out), \
                 mock.patch.object(entry.logging, "basicConfig"), self.assertRaises(SystemExit) as stopped, \
                 mock.patch("app.server.Server.serve_forever", side_effect=AssertionError("started")):
             entry.main()
-        self.assertIn("at least 6", str(stopped.exception))
-        self.assertNotIn("31337", str(stopped.exception) + out.getvalue())
+        self.assertIn("at least 8", str(stopped.exception))
+        self.assertNotIn("3133731", str(stopped.exception) + out.getvalue())
 
     def test_cross_origin_style_posts_are_refused_and_not_counted(self):
         body = json.dumps({"operator_id": "op1", "pin": "000000"}).encode()
@@ -693,9 +694,9 @@ class Entry(unittest.TestCase):
                           "pin_generated": True})
         self.assertRegex(defaults["pin"], r"^\d{8}$")
         chosen = entry.settings({"HOST": "0.0.0.0", "PORT": "9", "DB_PATH": "x.db", "DEMO_MODE": "0",
-                                 "CAFE_OPERATOR_PIN": "111222"})
+                                 "CAFE_OPERATOR_PIN": "11122233"})
         self.assertEqual(chosen, {"host": "0.0.0.0", "port": 9, "db_path": "x.db", "demo_mode": False,
-                                  "pin": "111222", "pin_generated": False})
+                                  "pin": "11122233", "pin_generated": False})
         self.assertFalse(entry.settings({"DEMO_MODE": "false"})["demo_mode"])
         with mock.patch.object(entry.secrets, "randbelow", return_value=42) as drawn:
             self.assertEqual(entry.settings({})["pin"], "00000042")

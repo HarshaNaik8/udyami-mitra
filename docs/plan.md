@@ -129,7 +129,7 @@ Statuses: `INTAKE → PROFILE_READY → REVIEWED → APPROVED → SUBMITTED_SIMU
 
 **Files:** create `app/server.py`, `app/__main__.py`, `requirements.txt` (`segno`), `tests/test_server.py`, `eval/sample_statement.csv` (≥ 8 months synthetic, header `date,description,amount,type`).
 
-**Server:** `ThreadingHTTPServer`; `make_server(service, host, port, operator_pin) -> server`. `python3 -m app` reads `.env` if present (simple KEY=VALUE, existing env wins), env `HOST` (default 127.0.0.1), `PORT` (8000), `DB_PATH` (`udyami.db`), `DEMO_MODE` (default 1), `CAFE_OPERATOR_PIN` (random 6 digits printed once at startup if unset).
+**Server:** `ThreadingHTTPServer`; `make_server(service, host, port, operator_pin) -> server`. `python3 -m app` reads `.env` if present (simple KEY=VALUE, existing env wins), env `HOST` (default 127.0.0.1), `PORT` (8000), `DB_PATH` (`udyami.db`), `DEMO_MODE` (default 1), `CAFE_OPERATOR_PIN` (at least 8 characters if set, otherwise startup is refused; random 8 digits printed once at startup if unset).
 
 **Auth:** `POST /api/cases` returns a bearer `owner_token` (random, stored hashed) valid for that case only. Operator: `POST /api/cafe/login {operator_id, pin}` → operator token (8 h); max 5 failed PINs per client address per 5 minutes → 429.
 

@@ -30,7 +30,11 @@ MAX_BODY = 1 << 20
 DRAIN_LIMIT = 8 * MAX_BODY                # read this much of an oversized body so the client can see the 413
 MAX_KEY = 200
 OPERATOR_TTL_S = 8 * 3600
-MIN_PIN = 6
+# Two trade-offs are accepted, so that an operator with no wrong PIN can still log in during a flood:
+#  - once PIN_CLIENTS (256) failing clients are tracked, addresses not among them are refused until entries lapse;
+#  - once CODE_MISSES_TOTAL unknown café codes are counted, all café lookups are refused for up to 5 minutes.
+# The PIN guessing rate this leaves (about 270 per 5 minutes) is why a PIN needs at least 8 characters.
+MIN_PIN = 8
 PIN_WINDOW_S = 300
 PIN_FAILURES = 5                          # wrong PINs per client
 PIN_FAILURES_TOTAL = 20                   # from all clients: after this, only a client with none gets a guess
