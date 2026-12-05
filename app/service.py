@@ -29,6 +29,7 @@ MAX_ROWS, MAX_AMOUNT, MAX_TEXT = 20_000, 1e12, 2_000
 COLUMNS = ("date", "description", "amount", "type")
 CONSENT_TTL_S = 24 * 3600
 OTP_TTL_S, OTP_ATTEMPTS = 300, 5
+OTP_WINDOW_S, OTP_ISSUES_PER_WINDOW, OTP_FAILURES_PER_WINDOW = 3600, 5, 10
 TICKET_TTL_S = 24 * 3600
 CODE_ALPHABET, CODE_LENGTH = "ABCDEFGHJKMNPQRSTUVWXYZ23456789", 8      # no 0/O, 1/I/L
 CAFE_STEPS = ("ekyc", "attest_documents", "portal_upload")
@@ -123,8 +124,13 @@ class CaseService:
         except ConsentError as e:
             raise ServiceError("consent_required", str(e)) from None
 
+    def _check_id(self, case_id):
+        if not isinstance(case_id, str) or not re.fullmatch(r"[0-9a-f]{32}", case_id):
+            raise ServiceError("not_found", "no such case")
+
     def _find(self, case_id):
-        case = self.store.get_case(case_id) if isinstance(case_id, str) else None
+        self._check_id(case_id)
+        case = self.store.get_case(case_id)
         if case is None:
             raise ServiceError("not_found", "no such case")
         return case
@@ -142,13 +148,20 @@ class CaseService:
 
     def _invalidate(self, case, actor, reason):
         """Something the review was built from changed: the review, OTP and approval no longer stand."""
+        case["review"] = None
+        self._void_approval(case, actor, reason)
+
+    def _void_approval(self, case, actor, reason):
+        """Drop the approval and any live OTP. A submitted application keeps its status."""
         case_id = case["case_id"]
         approved = self.store.get_approval(case_id)
         self.store.delete_approval(case_id)
         self.store.delete_otp(case_id)
-        case["review"] = None
         if case["status"] != SUBMITTED:
-            case["status"] = PROFILE_READY if case["state"]["done"] else INTAKE
+            if case["review"] is not None:
+                case["status"] = REVIEWED
+            else:
+                case["status"] = PROFILE_READY if case["state"]["done"] else INTAKE
             if approved:
                 self._audit(case_id).add(actor, "APPROVAL_VOIDED", {"reason": reason})
         self.store.save_case(case)
@@ -173,6 +186,18 @@ class CaseService:
             self._invalidate(case, owner, "answers_changed")
         else:
             self.store.save_case(case)
+
+    def _refuse_otp(self, case_id, why):
+        self._audit(case_id).add("system", "OTP_REJECTED", {"reason": why})
+        raise ServiceError("forbidden", why)
+
+    def _limit_otp(self, case_id, kind, limit, why):
+        """Refuse once `limit` events of this kind fall inside the rolling window."""
+        if self.store.count_otp_events(case_id, kind, self.clock() - OTP_WINDOW_S) >= limit:
+            self._refuse_otp(case_id, why)
+
+    def _limit_failures(self, case_id):
+        self._limit_otp(case_id, "failure", OTP_FAILURES_PER_WINDOW, "too many wrong codes: try again later")
 
     # ---- intake
 
@@ -233,6 +258,8 @@ class CaseService:
                 consents.revoke(scope)
                 if scope == "upi_statement":
                     self._drop_financial(case, f"owner:{case_id}", "consent_revoked")
+                elif scope == "share_with_lender":
+                    self._void_approval(case, f"owner:{case_id}", "consent_revoked")
                 elif scope == "cafe_assist":
                     self.store.delete_tickets(case_id)
         return self.get_case(case_id)
@@ -309,6 +336,9 @@ class CaseService:
             self._mutable(case)
             if case["review"] is None:
                 raise ServiceError("conflict", "build a review with a statement first")
+            self._limit_failures(case_id)
+            self._limit_otp(case_id, "issue", OTP_ISSUES_PER_WINDOW, "too many code requests: try again later")
+            self.store.add_otp_event(case_id, "issue", self.clock())
             otp, salt = f"{secrets.randbelow(10 ** 6):06d}", secrets.token_hex(16)
             self.store.put_otp(case_id, salt, _sha(salt + otp), self.clock() + OTP_TTL_S)
             self._audit(case_id).add("system", "OTP_ISSUED", {"channel": "SIMULATED_SMS"})
@@ -318,6 +348,7 @@ class CaseService:
         return response
 
     def _check_otp(self, case_id, otp):
+        self._limit_failures(case_id)
         row = self.store.get_otp(case_id)
         if row is None:
             why = "no code is active: request a new one"
@@ -327,12 +358,13 @@ class CaseService:
             why = "too many attempts: request a new code"
         elif not hmac.compare_digest(_sha(row["salt"] + otp), row["otp_hash"]):
             self.store.count_otp_attempt(case_id)
+            self.store.add_otp_event(case_id, "failure", self.clock())
             why = "wrong code"
         else:
             self.store.delete_otp(case_id)                    # single use
+            self.store.clear_otp_events(case_id, "failure")
             return
-        self._audit(case_id).add("system", "OTP_REJECTED", {"reason": why})
-        raise ServiceError("forbidden", why)
+        self._refuse_otp(case_id, why)
 
     def approve(self, case_id, otp, packet_hash) -> dict:
         if not isinstance(otp, str) or not isinstance(packet_hash, str):
@@ -381,14 +413,16 @@ class CaseService:
         with self._tx():
             case = self._load(case_id)
             self._require(case_id, "cafe_assist")
+            now = self.clock()
+            expires = min(now + TICKET_TTL_S, self._consents(case_id).active("cafe_assist")["expires"])
             if not case["state"]["done"]:
                 raise ServiceError("conflict", "complete the questions before asking for a Cafe code")
             code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
             self.store.delete_tickets(case_id)                # one live code per case
-            self.store.put_ticket(_sha(code), case_id, self.clock() + TICKET_TTL_S)
+            self.store.put_ticket(_sha(code), case_id, expires)
             self._audit(case_id).add(f"owner:{case_id}", "CAFE_TICKET_ISSUED", {})
         payload = json.dumps({"app": case["app_id"], "code": code, "mode": "SIMULATED"}, separators=(",", ":"))
-        return {"code": code, "expires_in": TICKET_TTL_S,
+        return {"code": code, "expires_in": int(expires - now),
                 "qr_text": base64.urlsafe_b64encode(payload.encode()).decode()}
 
     def _ticket_case(self, code, operator_id):
@@ -439,8 +473,7 @@ class CaseService:
 
     def audit_trail(self, case_id) -> dict:
         with self._tx():
-            if not isinstance(case_id, str):
-                self._find(case_id)
+            self._check_id(case_id)
             log = self._audit(case_id)
             entries = log.rows
             if not entries:                                   # an erased case still has its tombstone

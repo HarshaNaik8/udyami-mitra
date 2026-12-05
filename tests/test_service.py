@@ -476,6 +476,131 @@ def open_bytes(path):
         return f.read()
 
 
+class FixRound1(Base):
+    def test_failed_commit_rolls_back(self):
+        cid = self.new_case()
+        self.store._db.execute("PRAGMA busy_timeout = 0")        # fail at once instead of waiting
+        reader = sqlite3.connect(self.path, isolation_level=None)
+        self.addCleanup(reader.close)
+        reader.execute("BEGIN")
+        reader.execute("SELECT * FROM cases").fetchall()          # shared lock: the writer cannot commit
+        with self.assertRaisesRegex(sqlite3.OperationalError, "locked"):
+            self.svc.set_consent(cid, "upi_statement", True)
+        reader.execute("COMMIT")
+        self.assertFalse(self.store._db.in_transaction)
+        self.assertFalse(self.svc.get_case(cid)["consents"]["upi_statement"])
+        self.assertTrue(self.svc.set_consent(cid, "upi_statement", True)["consents"]["upi_statement"])
+        self.assertTrue(self.svc.audit_trail(cid)["valid"])
+
+    def test_rollback_guarded_when_transaction_already_gone(self):
+        with self.assertRaises(KeyError):                         # not "no transaction is active"
+            with self.store.transaction():
+                self.store._db.execute("ROLLBACK")                # as sqlite itself does on some errors
+                raise KeyError("original")
+
+    def wrong_guesses(self, cid, review, otp, n):
+        wrong = f"{(int(otp) + 1) % 1_000_000:06d}"
+        for _ in range(n):
+            self.code("forbidden", self.svc.approve, cid, wrong, review["packet_hash"])
+
+    def test_issuance_limit_per_rolling_hour(self):
+        cid, _ = self.reviewed()
+        self.svc.request_otp(cid)
+        self.clock.now += 600
+        for _ in range(4):
+            self.svc.request_otp(cid)
+        self.code("forbidden", self.svc.request_otp, cid)
+        self.clock.now += 2999                                    # 3599 s after the first
+        self.code("forbidden", self.svc.request_otp, cid)
+        self.clock.now += 1
+        self.svc.request_otp(cid)                                 # only the first has aged out
+        self.code("forbidden", self.svc.request_otp, cid)
+
+    def test_failures_accumulate_across_reissues_and_restarts(self):
+        cid, review = self.reviewed()
+        for _ in range(2):
+            self.wrong_guesses(cid, review, self.svc.request_otp(cid)["demo_otp"], 5)
+        self.store.close()
+        self.store = self.open_store()
+        self.svc = CaseService(self.store, clock=self.clock)
+        self.code("forbidden", self.svc.request_otp, cid)
+        self.clock.now += 3600
+        otp = self.svc.request_otp(cid)["demo_otp"]
+        self.svc.approve(cid, otp, review["packet_hash"])
+
+    def test_tenth_failure_blocks_a_live_code(self):
+        cid, review = self.reviewed()
+        for n in (5, 4):
+            self.wrong_guesses(cid, review, self.svc.request_otp(cid)["demo_otp"], n)
+        otp = self.svc.request_otp(cid)["demo_otp"]
+        self.wrong_guesses(cid, review, otp, 1)
+        self.code("forbidden", self.svc.approve, cid, otp, review["packet_hash"])
+
+    def test_successful_approval_clears_failures(self):
+        cid, review = self.reviewed()
+        self.wrong_guesses(cid, review, self.svc.request_otp(cid)["demo_otp"], 5)
+        otp = self.svc.request_otp(cid)["demo_otp"]
+        self.wrong_guesses(cid, review, otp, 4)
+        self.svc.approve(cid, otp, review["packet_hash"])
+        self.wrong_guesses(cid, review, self.svc.request_otp(cid)["demo_otp"], 5)
+        self.svc.approve(cid, self.svc.request_otp(cid)["demo_otp"], review["packet_hash"])
+
+    def test_revoking_share_voids_approval(self):
+        cid, review = self.approved()
+        self.svc.set_consent(cid, "share_with_lender", False)
+        self.assertEqual(self.status(cid), "REVIEWED")
+        self.assertIn("APPROVAL_VOIDED", self.actions(cid))
+        self.svc.set_consent(cid, "share_with_lender", True)
+        self.code("forbidden", self.svc.submit, cid)
+        self.assertEqual(self.svc.build_review(cid), review)
+
+    def test_revoking_share_voids_live_otp(self):
+        cid, review = self.reviewed()
+        otp = self.svc.request_otp(cid)["demo_otp"]
+        self.svc.set_consent(cid, "share_with_lender", False)
+        self.svc.set_consent(cid, "share_with_lender", True)
+        self.code("forbidden", self.svc.approve, cid, otp, review["packet_hash"])
+
+    def test_revoking_share_after_submission_keeps_status(self):
+        cid, _ = self.approved()
+        result = self.svc.submit(cid)
+        self.svc.set_consent(cid, "share_with_lender", False)
+        self.assertEqual(self.status(cid), "SUBMITTED_SIMULATED")
+        self.assertEqual(self.svc.submit(cid), result)
+
+    def test_ticket_does_not_outlive_consent(self):
+        cid = self.profile_case()
+        self.svc.set_consent(cid, "cafe_assist", True)
+        self.clock.now += 86_400 - 100
+        ticket = self.svc.cafe_ticket(cid)
+        self.assertEqual(ticket["expires_in"], 100)
+        self.clock.now += 99
+        self.svc.cafe_open(ticket["code"], "op1")
+        self.svc.set_consent(cid, "cafe_assist", True)            # renewed before it lapsed
+        self.clock.now += 1
+        self.code("forbidden", self.svc.cafe_open, ticket["code"], "op1")
+        self.code("forbidden", self.svc.cafe_step, ticket["code"], "op1", "ekyc")
+
+    def test_regrant_does_not_revive_old_code(self):
+        cid = self.profile_case()
+        self.store.consents(cid, self.clock).grant("cafe_assist", "test", ttl_s=60)
+        ticket = self.svc.cafe_ticket(cid)
+        self.clock.now += 61
+        self.svc.set_consent(cid, "cafe_assist", True)
+        self.code("forbidden", self.svc.cafe_open, ticket["code"], "op1")
+
+    def test_malformed_case_id(self):
+        calls = [(self.svc.get_case,), (self.svc.audit_trail,), (self.svc.erase_case,), (self.svc.build_review,),
+                 (self.svc.request_otp,), (self.svc.submit,), (self.svc.cafe_ticket,),
+                 (self.svc.dialog_turn, "yes"), (self.svc.set_answer, "age", 30),
+                 (self.svc.set_consent, "upi_statement", True), (self.svc.upload_statement, CSV),
+                 (self.svc.approve, "000000", "0" * 64)]
+        for bad in ("\ud800", "a" * 31 + "\udfff", "x\x00y"):
+            for fn, *args in calls:
+                with self.subTest(fn=fn.__name__, bad=ascii(bad)):
+                    self.code("not_found", fn, bad, *args)
+
+
 class AuditAndErase(Base):
     def test_tampered_row_detected(self):
         edits = ("UPDATE audit SET actor = 'system'", "UPDATE audit SET action = 'X'", "UPDATE audit SET detail = '{}x'",
@@ -505,7 +630,7 @@ class AuditAndErase(Base):
         self.store.idem_put("scope", "key", cid, "body", 200, {"x": 1}, self.clock())
         self.assertEqual(self.store.idem_get("scope", "key"), {"body_hash": "body", "status": 200, "response": {"x": 1}})
         self.assertEqual(self.svc.erase_case(cid), {"case_id": cid, "erased": True})
-        for table in ("cases", "consents", "otps", "approvals", "tickets", "idempotency"):
+        for table in ("cases", "consents", "otps", "otp_events", "approvals", "tickets", "idempotency"):
             self.assertEqual(self.sql(f"SELECT * FROM {table} WHERE case_id = ?", cid), [], table)
         trail = self.svc.audit_trail(cid)
         self.assertEqual([(e["action"], e["detail"]) for e in trail["entries"]], [("CASE_ERASED", {})])

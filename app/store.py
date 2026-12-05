@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS audit (seq INTEGER PRIMARY KEY AUTOINCREMENT, case_id
 CREATE INDEX IF NOT EXISTS audit_case ON audit (case_id, seq);
 CREATE TABLE IF NOT EXISTS otps (case_id TEXT PRIMARY KEY, salt TEXT NOT NULL, otp_hash TEXT NOT NULL,
     expires REAL NOT NULL, attempts INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS otp_events (case_id TEXT NOT NULL, kind TEXT NOT NULL, ts REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS approvals (case_id TEXT PRIMARY KEY, packet_hash TEXT NOT NULL, ts REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS tickets (code_hash TEXT PRIMARY KEY, case_id TEXT NOT NULL, expires REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS idempotency (scope TEXT NOT NULL, key TEXT NOT NULL, case_id TEXT NOT NULL,
@@ -33,7 +34,7 @@ CREATE TABLE IF NOT EXISTS idempotency (scope TEXT NOT NULL, key TEXT NOT NULL, 
 
 # Everything that erasing a case removes. Add any new per-case table here.
 ERASE = tuple(f"DELETE FROM {t} WHERE case_id = ?"
-              for t in ("cases", "consents", "audit", "otps", "approvals", "tickets", "idempotency"))
+              for t in ("cases", "consents", "audit", "otps", "otp_events", "approvals", "tickets", "idempotency"))
 
 JSON_COLUMNS = ("state", "analysis", "review", "submission")
 
@@ -81,7 +82,13 @@ class Store:
                 raise
             finally:
                 self._depth = 0
-                self._db.execute("COMMIT" if keep else "ROLLBACK")
+                try:
+                    if keep:
+                        self._db.execute("COMMIT")
+                finally:
+                    # still open: refused work, or a COMMIT that failed (e.g. database is locked)
+                    if self._db.in_transaction:
+                        self._db.execute("ROLLBACK")
 
     def _all(self, sql, *args):
         with self._lock:
@@ -138,6 +145,18 @@ class Store:
 
     def delete_otp(self, case_id):
         self._all("DELETE FROM otps WHERE case_id = ?", case_id)
+
+    # OTP history outlives each code, so asking for a new one does not reset the limits
+
+    def add_otp_event(self, case_id, kind, ts):
+        self._all("INSERT INTO otp_events VALUES (?, ?, ?)", case_id, kind, ts)
+
+    def count_otp_events(self, case_id, kind, after):
+        return self._one("SELECT COUNT(*) FROM otp_events WHERE case_id = ? AND kind = ? AND ts > ?",
+                         case_id, kind, after)[0]
+
+    def clear_otp_events(self, case_id, kind):
+        self._all("DELETE FROM otp_events WHERE case_id = ? AND kind = ?", case_id, kind)
 
     # ---- approvals
 
