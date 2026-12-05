@@ -10,7 +10,7 @@ import secrets
 import unicodedata
 
 from msme_credit.cam import DOC_CHECKLIST
-from msme_credit.intake import unit_scale
+from msme_credit.intake import CRORE, LAKH, SHORT_UNITS, THOUSAND
 
 from . import dialog
 from .lyzr import DEFAULT_BASE_URL, DEFAULT_USER_ID, LyzrClient, LyzrError
@@ -101,7 +101,7 @@ OUTCOME = re.compile("|".join((
     r"\b(?:bank|lender)\s+(?:has\s+)?(?:approves|sanctions|grants)\b",
     r"\bapproval\s+(?:is\s+|has\s+been\s+|was\s+)?(?:granted|given|received|done)\b",
     r"\b(?:loan|application)\b[^.!?]*\b(?:is|are|was|has\s+been|have\s+been|stands|got|gets)\s+(?:\w+\s+)?"
-    r"(?:passed|accepted|granted|confirmed|cleared|released|credited|sanction|approv)",
+    r"(?:given|passed|accepted|granted|confirmed|cleared|released|credited|sanction|approv)",
     r"\b(?:loan|money|funds?|subsidy)\b[^.!?]*\bwill\s+(?:\w+\s+){0,2}?"
     r"(?:given|passed|accepted|released|credited|paid|provided|sent|come|reach)",
     r"\bcongratulations\b|\b(?:loan|money)(?:['’]s)?\s+(?:is\s+)?(?:yours|through|pakka)\b",
@@ -114,14 +114,17 @@ OUTCOME = re.compile("|".join((
     + _any("पास हो", "पास कर", "मिल जा", "मिल गय", "मिल गई", "मिल गए", "मिल चुक", "मिलेग", "मिलने वाल", "दे दिया", "पक्का") + ")",
     _any("ಸಾಲ", "ಲೋನ್", "ಸಬ್ಸಿಡಿ", "ಹಣ") + r"[^.!?]*" + _any("ಸಿಗ", "ಸಿಕ್ಕ", "ದೊರೆ", "ದೊರಕ", "ಪಾಸ್"),
     _any("கடன", "லோன்", "மானியம்", "பணம்") + r"[^.!?]*" + _any("கிடைத்", "கிடைக்க", "கிடைக்கு", "கிடைச்ச", "பாஸ்"),
-    _any("రుణ", "లోన్", "అప్పు", "సబ్సిడీ", "డబ్బు") + r"[^.!?]*"
-    + _any("వస్తు", "వస్తా", "వచ్చే", "వచ్చింది", "లభిస్త", "లభించ", "దొరుకు", "దొరికి", "పాస్"))))
+    r"(?:%s|%s(?!డ))" % (_any("రుణ", "లోన్", "సబ్సిడీ", "డబ్బు"), _any("అప్పు")) + r"[^.!?]*"
+    + r"(?!%s)" % _any("వస్తువ") + _any("వస్తు", "వస్తా", "వచ్చే", "వచ్చింది", "లభిస్త", "లభించ", "దొరుకు", "దొరికి", "పాస్"))))
+
+# no Devanagari letter or sign follows; the danda marks U+0964 and U+0965 do end a word
+END_OF_HINDI_WORD = r"(?![\u0900-\u0963\u0971-\u097f])"
 
 # Narration must never ask for a secret or an identity number, so it may not mention them at all.
 SECRETS = re.compile("|".join((
     r"\b(?:otp|pin|password|passcode|cvv|aadhaa?r|adhaa?r|one[\s-]*time[\s-]*(?:code|password|pin))s?\b",
-    _any("ओटीपी", "पासवर्ड"), _any("पिन") + r"(?![\u0900-\u097f])",
-    _any("आधार") + r"(?![\u0900-\u097f])(?!\s*(?:%s))" % _any("पर", "पे"),     # "के आधार पर" means "based on"
+    _any("ओटीपी", "पासवर्ड"), _any("पिन") + END_OF_HINDI_WORD,
+    _any("आधार") + END_OF_HINDI_WORD + r"(?!\s*(?:%s))" % _any("पर", "पे"),     # "के आधार पर" means "based on"
     _any("ಒಟಿಪಿ", "ಓಟಿಪಿ", "ಪಾಸ್ವರ್ಡ್", "ಪಿನ್", "ಆಧಾರ್"),
     _any("ஓடிபி", "ஒடிபி", "பாஸ்வேர்ட்", "கடவுச்சொல்", "பின் எண்", "ஆதார்"),
     _any("ఓటీపీ", "ఓటిపి", "ఒటిపి", "పాస్వర్డ్", "పిన్", "ఆధార్"))))
@@ -141,13 +144,41 @@ NUMBER_WORDS = {_plain(w) for w in (
     "ఒక ఒకటి రెండు మూడు నాలుగు ఐదు ఆరు ఏడు ఎనిమిది తొమ్మిది పది ఇరవై యాభై").split()}
 
 
+# Money units as whole words. Latin spellings take a listed ending only ("lack" is not a lakh).
+LATIN_UNITS = ((10_000_000, r"crores?|karod(?:on)?|koti|kodi"),
+               (100_000, r"(?:lakh|laksh|lac)(?:s|a|on|alu)?|latcham|latsam"),
+               (1000, r"thousands?|hazaa?r(?:on)?|saa?vira|aa?yiram|vel[au]|veyy?i"))
+# Indic units take endings, so they match as a prefix, but not when a vowel sign or virama then changes the last
+# syllable (వేలి "finger", லட்சியம் "ambition"). Plurals that do start with one are listed as stems.
+INDIC_PLURALS = {10_000_000: ("करोड़ो",), 100_000: ("लाखो", "ಲಕ್ಷಾ", "లక్షా"),
+                 1000: ("हज़ारो", "हजारो", "ಸಾವಿರಾ", "వేలా" + "ది")}
+INDIC_UNITS = tuple((scale, tuple(_plain(w) for w in (*words, *INDIC_PLURALS[scale]) if not w.isascii()))
+                    for scale, words in ((10_000_000, CRORE), (100_000, LAKH), (1000, THOUSAND)))
+
+
+def _scale(word: str) -> int:
+    """Multiplier of a money-unit word; 1 if it is not one."""
+    word = word.strip(".,;:!?/-₹%")
+    if word in SHORT_UNITS:
+        return SHORT_UNITS[word]
+    for scale, pattern in LATIN_UNITS:
+        if re.fullmatch(pattern, word):
+            return scale
+    for scale, stems in INDIC_UNITS:
+        for stem in stems:
+            after = unicodedata.name(word[len(stem):][:1] or " ", "")
+            if word.startswith(stem) and "VOWEL SIGN" not in after and "VIRAMA" not in after:
+                return scale
+    return 1
+
+
 def _loose_unit(text: str) -> bool:
     """A money unit that does not follow a digit, an unsupported unit, or a number word beside a currency."""
     words = [t if t[-1].isdigit() else t.strip(".-") for t in TOKEN.findall(_spaced(RULE_ID.sub(" ", text)))]
     for before, word in zip(["", *words], words):
         if BIG_UNITS.match(word):
             return True
-        if word not in ("k", "l") and unit_scale(word) != 1 and not before[-1:].isdigit():
+        if word not in ("k", "l") and _scale(word) != 1 and not before[-1:].isdigit():
             return True
         if (word in NUMBER_WORDS and before in CURRENCY) or (word in CURRENCY and before in NUMBER_WORDS):
             return True
@@ -157,7 +188,7 @@ def _loose_unit(text: str) -> bool:
 def _numbers(text: str) -> set:
     """Values of every number in plain text; "5 lakh" counts as 500000."""
     text = _spaced(GROUPED.sub(lambda m: m[0].replace(",", ""), RULE_ID.sub(" ", text)))
-    return {round((-1 if sign else 1) * float(number) * unit_scale(unit), 6)
+    return {round((-1 if sign else 1) * float(number) * _scale(unit), 6)
             for sign, number, unit in NUMBER.findall(text)}
 
 

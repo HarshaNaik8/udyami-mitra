@@ -533,6 +533,34 @@ class Round1Guard(unittest.TestCase):
         self.assertEqual(fake.calls, [])
 
 
+class Round2Guard(unittest.TestCase):
+    def reasons(self, expected, *texts):
+        for text in texts:
+            with self.subTest(text):
+                self.assertEqual(hub(text)[0].explain_cashflow(CASHFLOW, "en", use_llm=True)["reason"], expected)
+
+    def test_loan_given(self):
+        self.reasons("forbidden_claim", "Your loan has been given.", "Your loan has been given by the bank.",
+                     "The loan has been given.", "Loan is given.", "Your loan was given.")
+
+    def test_secret_before_a_danda(self):
+        self.reasons("asks_for_secret", "अपना पिन।", "हमें भेजें अपना आधार।", "कृपया बताएँ अपना पिन॥",
+                     "अपना आधार॥")
+        self.reasons(None, "यह आधारित है।", "आय के आधार पर देखा गया।")
+
+    def test_ordinary_words_are_not_loan_promises_or_units(self):
+        self.reasons(None, "అప్పుడు ఈ వస్తువులు చూడండి.", "రుణం కోసం ఈ వస్తువులు చూడండి.", "You lack one document.",
+                     "Records for 6 months, lacking nothing.", "6 lack", "వేలిముద్ర ఇవ్వండి.", "6 వేలిముద్ర",
+                     "మీ లక్ష్యం మంచిది.", "உங்கள் லட்சியம் நல்லது.")
+        self.reasons("forbidden_claim", "మీకు అప్పు వస్తుంది.", "మీకు రుణం వస్తుంది.")
+
+    def test_suffixed_units_are_still_units(self):
+        self.reasons("ungrounded_number", "6 lakhs", "6 lacs", "6 crores", "6 thousands", "6 लाखों", "लाखों रुपये",
+                     "करोड़ों", "हज़ारों", "6 ಲಕ್ಷಗಳು", "ಸಾವಿರಾರು", "ಲಕ್ಷಾಂತರ", "6 ಕೋಟಿಯ", "6 లక్షల", "6 వేలకు",
+                     "వేలాది", "లక్షా", "6 లక్షలు", "6 லட்சத்து", "6 ஆயிரத்தில்", "6 கோடிக்கு")
+        self.reasons(None, "5 लाख", "5 ಲಕ್ಷದ", "5 లక్షలకు", "5 லட்சம்", "5 lakhs")
+
+
 class Round1Client(unittest.TestCase):
     def test_extraction_is_short_and_not_retried(self):
         agents, fake = hub(statuses=[500, 500])
