@@ -93,20 +93,55 @@
     return data;
   }
 
+  function errorText(lang, error) {
+    const known = "err_" + error.code;
+    return I18N.t(lang, error.key || (error.network ? "no_network" : I18N.STRINGS.en[known] ? known : "err_other"));
+  }
+
   // A translated line for the person, plus the server's own words in small print.
   function errorBox(lang, error) {
     if (!error) return null;
-    const known = "err_" + error.code;
-    const key = error.key || (error.network ? "no_network" : I18N.STRINGS.en[known] ? known : "err_other");
-    return el("div", { class: "notice bad", role: "alert" }, icon("warning"),
-      el("div", {}, el("p", {}, I18N.t(lang, key)),
+    return el("div", { class: "notice bad" }, icon("warning"),
+      el("div", {}, el("p", {}, errorText(lang, error)),
         !error.network && !error.key && error.message ? el("p", { class: "small", lang: "en" }, error.message) : null));
   }
+
+  // Screen readers hear changes from one region that is never redrawn.
+  function announce(text) {
+    const region = document.getElementById("live");
+    if (region.textContent !== text) region.textContent = text;
+  }
+
+  // Redrawing replaces every control, so focus is carried over by id: back to the same control (once it is enabled
+  // again), to the heading when that control is gone, and to the heading of a new screen.
+  function focusKeeper() {
+    let wanted = null, shown = null;
+    return {
+      before() {
+        const active = document.activeElement;
+        if (active && active.id) wanted = active.id;
+      },
+      after(screen) {
+        const moved = shown !== null && shown !== screen;
+        shown = screen;
+        if (moved) wanted = "screen-heading";
+        if (!wanted) return;
+        const node = document.getElementById(wanted) || document.getElementById("screen-heading");
+        if (!node || node.disabled) return;
+        node.focus({ preventScroll: !moved });
+        wanted = null;
+      },
+    };
+  }
+
+  // A reply that arrives after the person has moved on (another case, signed out): ignored, error or not.
+  class Stale extends Error {}
 
   function registerWorker() {
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
 
   root.UI = { el: el, svg: svg, icon: icon, button: button, money: money, api: api, ApiError: ApiError,
-    errorBox: errorBox, registerWorker: registerWorker };
+    errorBox: errorBox, errorText: errorText, announce: announce, focusKeeper: focusKeeper, Stale: Stale,
+    registerWorker: registerWorker };
 })(this);

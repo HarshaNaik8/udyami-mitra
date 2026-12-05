@@ -109,6 +109,21 @@ const tests = {
     assert.equal((await s.storage.all()).length, 0);
   },
 
+  async "says why it is stuck, and the head item can be discarded"() {
+    const s = setup([reply(503, {}), new Error("offline")]);
+    await s.outbox.enqueue("dialog", { text: "a" });
+    await s.outbox.enqueue("consent", { n: 2 });
+    await s.outbox.flush();
+    assert.equal(s.outbox.failure(), "server");
+    await s.outbox.flush();
+    assert.equal(s.outbox.failure(), "network");
+    assert.equal((await s.outbox.discard()).action, "dialog");
+    assert.equal(s.outbox.failure(), null);
+    await s.outbox.flush();
+    assert.equal(s.sent.at(-1).body, '{"n":2}');
+    assert.equal(await s.outbox.discard(), null);
+  },
+
   async "keys are random"() {
     const s = setup([]);
     await s.outbox.enqueue("dialog", { text: "x" });

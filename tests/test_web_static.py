@@ -1,12 +1,15 @@
 """Static checks of web/: every referenced file exists, CSP-safe markup and scripts, complete translations,
 and the outbox replay rules (with node, when it is installed)."""
-import json, os, re, shutil, subprocess, sys, unittest
+import json, os, re, shutil, subprocess, sys, tempfile, unittest
 from html.parser import HTMLParser
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app import dialog
 from app.server import TYPES
+from app.service import CaseService
+from app.store import Store
+from test_service import ANSWERS, CSV
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -42,8 +45,25 @@ class Page(HTMLParser):
         return [value for _, attrs in self.tags for name, value in attrs.items() if name in ("src", "href")]
 
 
-def node(*args):
-    return subprocess.run([NODE, *args], capture_output=True, text=True, timeout=60)
+def node(*args, stdin=None):
+    return subprocess.run([NODE, *args], input=stdin, capture_output=True, text=True, encoding="utf-8", timeout=60)
+
+
+def real_review():
+    """A review exactly as the service builds it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        store = Store(os.path.join(tmp, "t.db"))
+        try:
+            service = CaseService(store)
+            case_id = service.create_case("en")["case_id"]
+            for text in ANSWERS:
+                service.dialog_turn(case_id, text)
+                service.dialog_turn(case_id, "yes")
+            service.set_consent(case_id, "upi_statement", True)
+            service.upload_statement(case_id, CSV)
+            return service.build_review(case_id)
+        finally:
+            store.close()
 
 
 def shell():
@@ -117,6 +137,22 @@ class Policy(unittest.TestCase):
             if script.name != "app.js":
                 self.assertNotIn("sessionStorage", read(script), script.name)
 
+    def test_one_live_region_outside_the_redrawn_content(self):
+        for page in HTML:
+            parsed = Page(read(page))
+            live = [attrs for _, attrs in parsed.tags if "aria-live" in attrs]
+            self.assertEqual([a.get("id") for a in live], ["live"], page.name)
+            self.assertRegex(read(page), r'</main>[\s\S]*id="live"')
+        for script in JS:
+            self.assertNotIn("aria-live", read(script), script.name)
+
+    def test_code_refusals_are_the_ones_the_service_gives(self):
+        table = re.search(r"const OTP_ERRORS = \{(.*?)\};", read(WEB / "app.js"), re.S)[1]
+        messages = re.findall(r'"([^"]+)":', table)
+        self.assertEqual(len(messages), 6)
+        for message in messages:
+            self.assertIn(f'"{message}"', read(ROOT / "app" / "service.py"))
+
     def test_only_safe_actions_are_queued(self):
         self.assertEqual(set(re.findall(r'queue\("([\w-]+)"', read(WEB / "app.js"))), {"dialog", "answer", "consent"})
 
@@ -130,6 +166,10 @@ class Scripts(unittest.TestCase):
 
     def test_outbox_replay(self):
         done = node(str(ROOT / "tests" / "outbox_replay.js"))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_app_state_transitions(self):
+        done = node(str(ROOT / "tests" / "app_states.js"), stdin=json.dumps(real_review()))
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
 
@@ -165,10 +205,15 @@ class Translations(unittest.TestCase):
                 ("band_", ("LOW", "MEDIUM", "HIGH_REFER", "NEEDS_MORE_DATA")),
                 ("sector_", tuple(dialog.CHOICES["sector"])),
                 ("step_", ("ekyc", "attest_documents", "portal_upload")),
+                ("otp_", ("wrong", "expired", "attempts", "none", "locked", "requests")),
+                ("pk_", ("application_id", "schemes", "risk", "mode")),
+                ("loc_", tuple(dialog.CHOICES["location"])),
+                ("ent_", ("individual",)),
                 ("err_", ("bad_request", "conflict", "consent_required", "forbidden", "unauthorized", "not_found",
                           "too_many_requests", "other"))):
             used |= {prefix + name for name in names}
         used |= {f"consent_{s}_why" for s in ("upi_statement", "ai_processing", "share_with_lender", "cafe_assist")}
+        used |= {"server_stuck", "saved_waiting"}
         used.discard("network")
         self.assertGreater(len(used), 100)
         self.assertEqual(used - set(self.strings["en"]), set())

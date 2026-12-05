@@ -61,11 +61,18 @@
     };
   }
 
-  // options: storage, fetch, caseId(), token(), onResult(item, data), onDrop(item, status, data), onChange(items)
+  // options: storage, fetch, caseId(), token(), onResult(item, data), onDrop(item, status, data), onChange(items),
+  // onStall() when what failure() says has changed
   function createOutbox(options) {
     const storage = options.storage;
     const now = options.now || Date.now;
-    let running = null, again = false;
+    let running = null, again = false, failure = null;   // why the head item is stuck: null, "network" or "server"
+
+    function stalled(kind) {
+      if (failure === kind) return;
+      failure = kind;
+      tell(options.onStall);
+    }
 
     async function pending() {
       const mine = options.caseId();
@@ -93,7 +100,7 @@
     async function replay() {
       for (;;) {
         const item = (await pending())[0];
-        if (!item) return;
+        if (!item) return stalled(null);
         let response, data;
         try {
           response = await options.fetch(item.path, {
@@ -101,14 +108,15 @@
             headers: { "Content-Type": "application/json", "Idempotency-Key": item.key, Authorization: "Bearer " + options.token() },
             body: item.body,
           });
-          if (response.status >= 500 || response.status === 408) return;      // try again later
+          if (response.status >= 500 || response.status === 408) return stalled("server");      // try again later
           data = await response.json();
         } catch (e) {
           // an unreadable 4xx is still a refusal; anything else is a network failure
-          if (!response || response.status < 400) return;
+          if (!response || response.status < 400) return stalled("network");
           data = {};
         }
         await storage.remove(item.seq);
+        stalled(null);
         await changed();
         if (response.status >= 200 && response.status < 300) tell(options.onResult, item, data);
         else tell(options.onDrop, item, response.status, data);
@@ -133,12 +141,23 @@
       await changed();
     }
 
+    // The owner gives up on the item that is holding the others back.
+    async function discard() {
+      const item = (await pending())[0];
+      if (!item) return null;
+      await storage.remove(item.seq);
+      stalled(null);
+      await changed();
+      return item;
+    }
+
     // Forget what an earlier session left behind: nothing can send it any more.
     async function purge(maxAgeMs) {
       for (const item of await storage.all()) if (now() - item.created > maxAgeMs) await storage.remove(item.seq);
     }
 
-    return { enqueue: enqueue, flush: flush, pending: pending, clear: clear, purge: purge };
+    return { enqueue: enqueue, flush: flush, pending: pending, clear: clear, purge: purge, discard: discard,
+      failure: () => failure };
   }
 
   const api = { QUEUEABLE: QUEUEABLE, createOutbox: createOutbox, memoryStorage: memoryStorage, browserStorage: browserStorage };

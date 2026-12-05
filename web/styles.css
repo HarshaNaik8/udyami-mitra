@@ -54,6 +54,9 @@ progress { width: 100%; height: .6rem; accent-color: var(--brand); }
 .question-text { font-size: 1.35rem; font-weight: 700; line-height: 1.45; }
 .big-ok { display: flex; justify-content: center; color: var(--good); }
 .big-ok .icon { width: 4rem; height: 4rem; }
+.extra { border-top: 1px solid var(--line); padding-top: .4rem; }
+code { font-family: ui-monospace, monospace; font-weight: 700; }
+.stuck .yesno .btn { min-height: 64px; }
 .heard { background: var(--brand-soft); border-radius: 10px; padding: .5rem .75rem; }
 .choices { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin-bottom: .9rem; }
 .btn.choice { flex-direction: column; min-height: 88px; padding: .6rem .4rem; }
@@ -113,7 +116,7 @@ summary { min-height: 48px; display: list-item; padding: .7rem 0; cursor: pointe
 dl { margin: 0 0 .5rem; }
 .row { display: flex; justify-content: space-between; gap: .75rem; border-bottom: 1px solid var(--line); padding: .35rem 0; }
 dt { color: var(--soft); }
-dd { margin: 0; font-weight: 700; text-align: right; }
+dd { margin: 0; font-weight: 700; text-align: right; flex: none; max-width: 65%; overflow-wrap: break-word; }
 .reasons { list-style: none; margin: .75rem 0 0; padding: 0; }
 .reasons li { display: flex; gap: .6rem; align-items: flex-start; padding: .35rem 0; border-top: 1px solid var(--line); font-size: .95rem; }
 .points { flex: none; width: 3rem; text-align: center; border-radius: 8px; font-weight: 800; color: var(--tone); background: var(--tone-soft); }

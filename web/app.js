@@ -16,6 +16,17 @@
   const BANDS = { LOW: ["good", "check"], MEDIUM: ["warn", "question"], HIGH_REFER: ["bad", "warning"], NEEDS_MORE_DATA: ["off", "clock"] };
   const AGENTS = { cashflow: "cashflow", matches: "matcher", memo: "cam" };
   const MAX_CSV = 900000;
+  const MONEY_FIELDS = ["loan_needed", "avg_monthly_inflow", "excluded_non_business_credits", "monthly_surplus", "emi"];
+  const PERCENT_FIELDS = ["margin_pct_assumed", "annual_rate_pct"];
+  // the server's refusals about codes, in the owner's language
+  const OTP_ERRORS = {
+    "wrong code": "otp_wrong",
+    "the code has expired": "otp_expired",
+    "too many attempts: request a new code": "otp_attempts",
+    "no code is active: request a new one": "otp_none",
+    "too many wrong codes: try again later": "otp_locked",
+    "too many code requests: try again later": "otp_requests",
+  };
 
   function stored(name, value) {
     try {
@@ -47,14 +58,49 @@
     error: null,
     notice: null,
     confirmDelete: false,
+    epoch: 0,               // grows with every change, so a reply made before it is not applied after it
+    stale: false,           // the case could not be re-read after a failed step: try again when possible
   };
+  const focus = UI.focusKeeper();
+  let gets = 0;             // only the latest read of the case is applied
   let spoken = "";
   let sending = false;      // a conversation step is on its way
 
   const t = (key, values) => I18N.t(state.lang, key, values);
   const locale = () => I18N.SPEECH[state.lang];
   const casePath = (action) => "/api/cases/" + state.caseId + (action ? "/" + action : "");
-  const call = (method, action, body, timeout) => api(method, casePath(action), { token: state.token, body: body, timeout: timeout });
+  // A request for the case that is open now. Its reply and its errors are dropped if another case is open by then.
+  async function call(method, action, body, timeout) {
+    const caseId = state.caseId;
+    let reply, failure = null;
+    try {
+      reply = await api(method, casePath(action), { token: state.token, body: body, timeout: timeout });
+    } catch (e) {
+      failure = e;
+    }
+    if (caseId !== state.caseId) throw new UI.Stale();
+    if (failure) throw failure;
+    return reply;
+  }
+
+  // Read the case as the server has it now, after sending what is waiting. False if something newer happened while
+  // reading: then neither the reply nor its error counts.
+  async function syncCase() {
+    await outbox.flush();
+    const epoch = state.epoch, ticket = ++gets;
+    const current = () => epoch === state.epoch && ticket === gets;
+    let info;
+    try {
+      info = await call("GET", "");
+    } catch (e) {
+      if (!current()) return false;
+      throw e;
+    }
+    if (!current()) return false;
+    applyInfo(info);
+    state.stale = false;
+    return true;
+  }
 
   const outbox = Outbox.createOutbox({
     storage: Outbox.browserStorage(window.indexedDB),
@@ -63,17 +109,22 @@
     token: () => state.token,
     onResult: applyQueued,
     onDrop: (item, status, data) => {
+      if (item.caseId !== state.caseId) return;
       if (status === 401) return abandon();
       state.notice = { key: "dropped", detail: data.message || "" };
       refresh();
     },
     onChange: (items) => { state.pending = items; paintBadge(); },
+    onStall: () => render(),
   });
 
   function applyQueued(item, data) {
+    if (item.caseId !== state.caseId) return;
+    state.epoch++;
     if (item.action === "consent") {
       applyInfo(data);
       const scope = JSON.parse(item.body).scope;
+      if (!data.consents.share_with_lender) state.otp = null;
       // only these two change what a review says; the others leave the one on screen standing
       if (scope === "upi_statement" || scope === "ai_processing") {
         state.review = null;
@@ -81,13 +132,13 @@
       }
       if (!data.consents.cafe_assist) state.ticket = null;
       if (!data.consents.upi_statement) state.analysis = null;
-      if (!state.review && (state.screen === "review" || state.screen === "send")) setTimeout(loadReview);
     } else {
       state.prompt = data;
       state.review = null;
       state.approved = false;
       state.otp = null;
     }
+    if (!state.review && (state.screen === "review" || state.screen === "send")) setTimeout(loadReview);
     render();
   }
 
@@ -108,7 +159,8 @@
     ["case_id", "owner_token", "screen"].forEach((name) => stored(name, null));
     Object.assign(state, { caseId: null, token: null, info: null, prompt: null, heard: "", review: null, otp: null,
       ticket: null, approved: false, submission: null, analysis: null, audit: null, pending: [], screen: "talk",
-      confirmDelete: false });
+      confirmDelete: false, stale: false, error: null, notice: null });
+    state.epoch++;
     spoken = "";
     render();
   }
@@ -116,6 +168,7 @@
   // Run one live request with the buttons disabled. Returns false if it failed.
   async function run(work) {
     if (state.busy) return false;
+    const caseId = state.caseId;
     state.busy = true;
     state.error = null;
     state.notice = null;
@@ -124,8 +177,9 @@
       await work();
       return true;
     } catch (e) {
+      if (e instanceof UI.Stale || (caseId && caseId !== state.caseId)) return false;
       if (!(e instanceof UI.ApiError)) console.error(e);
-      if (e.status === 401) abandon();
+      if (e.status === 401 && caseId) abandon();
       state.error = e;
       return false;
     } finally {
@@ -138,7 +192,10 @@
   async function live(work) {
     return run(async () => {
       await outbox.flush();
-      if (!navigator.onLine || (await outbox.pending()).length) throw Object.assign(new UI.ApiError(0, "network", ""), { key: "need_live" });
+      if (!navigator.onLine || (await outbox.pending()).length) {
+        const key = navigator.onLine && outbox.failure() === "server" ? "server_stuck" : "need_live";
+        throw Object.assign(new UI.ApiError(0, "network", ""), { key: key });
+      }
       try {
         await work();
       } catch (e) {
@@ -154,6 +211,11 @@
     sending = sending || talking;
     state.error = null;
     state.notice = null;
+    state.epoch++;
+    if (action === "consent" && body.scope === "share_with_lender" && !body.granted) {
+      state.otp = null;
+      state.approved = false;
+    }
     try {
       await outbox.enqueue(action, body);
       render();
@@ -167,13 +229,20 @@
   async function refresh() {
     if (!state.caseId) return render();
     try {
-      applyInfo(await call("GET", ""));
-      state.error = null;
+      if (await syncCase()) state.error = null;
     } catch (e) {
+      if (e instanceof UI.Stale) return;
       if (e.status === 401 || e.status === 404) return abandon();
       state.error = e;
     }
     render();
+  }
+
+  async function discardPending() {
+    if (!(await outbox.discard())) return;
+    state.epoch++;
+    state.heard = "";
+    await refresh();
   }
 
   async function start(lang) {
@@ -187,6 +256,7 @@
         if (e.network) e.key = "need_live";
         throw e;
       }
+      state.epoch++;
       state.caseId = made.case_id;
       state.token = made.owner_token;
       state.screen = "talk";
@@ -214,19 +284,29 @@
 
   async function loadReview() {
     if (state.review || state.busy) return;
+    let epoch = state.epoch;
     await live(async () => {
-      applyInfo(await call("GET", ""));
+      epoch = state.epoch;
+      await syncCase();
+      if (epoch !== state.epoch || !state.info) return;
       if (!state.info.prompt.done && state.info.status !== "SUBMITTED_SIMULATED") return;
-      state.review = await call("GET", "review", undefined, 90000);
+      const review = await call("GET", "review", undefined, 90000);
+      if (epoch !== state.epoch) return;
+      state.review = review;
+      if (state.otp && state.otp.packet_hash !== review.packet_hash) state.otp = null;
     });
+    // overtaken by a change made while it was loading: ask again
+    if (!state.review && epoch !== state.epoch && state.caseId && (state.screen === "review" || state.screen === "send")) {
+      setTimeout(loadReview);
+    }
   }
 
   // ---- small pieces
 
-  const heading = (key) => el("h2", {}, t(key));
-  const notice = (kind, iconName, ...content) => el("div", { class: "notice " + kind, role: "status" }, icon(iconName), el("div", {}, ...content));
+  const heading = (key) => el("h2", { id: "screen-heading", tabindex: "-1" }, t(key));
+  const notice = (kind, iconName, ...content) => el("div", { class: "notice " + kind }, icon(iconName), el("div", {}, ...content));
   const simulated = () => el("span", { class: "tag sim" }, "SIMULATED");
-  const nextButton = (screen, key) => button(t(key || "next"), "send", { class: "primary wide", onclick: () => go(screen) });
+  const nextButton = (screen, key) => button(t(key || "next"), "send", { id: "next-" + screen, class: "primary wide", onclick: () => go(screen) });
   const row = (label, value) => el("div", { class: "row" }, el("dt", {}, label), el("dd", {}, value));
   const chip = (map, value, prefix) => {
     const [kind, iconName] = map[value] || ["off", "question"];
@@ -238,9 +318,9 @@
   function languageScreen() {
     return [
       el("div", { class: "hero" }, el("img", { src: "icon.svg", alt: "", width: "72", height: "72" }),
-        el("h2", {}, I18N.t("en", "choose_lang")), el("p", {}, "भाषा · ಭಾಷೆ · மொழி · భాష")),
+        el("h2", { id: "screen-heading", tabindex: "-1" }, I18N.t("en", "choose_lang")), el("p", {}, "भाषा · ಭಾಷೆ · மொழி · భాష")),
       el("div", { class: "stack" }, ["kn", "hi", "ta", "te", "en"].map((lang) =>
-        el("button", { type: "button", class: "btn lang-choice", lang: lang, disabled: state.busy, onclick: () => start(lang) },
+        el("button", { type: "button", id: "lang-" + lang, class: "btn lang-choice", lang: lang, disabled: state.busy, onclick: () => start(lang) },
           I18N.NAMES[lang]))),
       el("p", { class: "small center" }, el("a", { href: "cafe.html" }, t("cafe_screen"))),
     ];
@@ -252,7 +332,7 @@
 
   function talkScreen() {
     const prompt = state.prompt;
-    if (!prompt) return [button(t("retry"), "clock", { class: "wide", onclick: refresh })];
+    if (!prompt) return [heading("nav_talk"), button(t("retry"), "clock", { id: "retry", class: "wide", onclick: refresh })];
     const waiting = state.pending.some((i) => i.action !== "consent");
     const done = prompt.done || prompt.type === "done";
     const out = [];
@@ -261,10 +341,10 @@
       out.push(el("div", { class: "progress" }, el("span", { class: "small" }, t("question_of", { n: index + 1, total: FIELDS.length })),
         el("progress", { max: String(FIELDS.length), value: String(index) })));
     }
-    out.push(el("section", { class: "card question", "aria-live": "polite" },
+    out.push(el("section", { class: "card question" },
       done ? el("div", { class: "big-ok" }, icon("check")) : null,
-      el("p", { class: "question-text" }, prompt.text),
-      button(t("listen_again"), "speaker", { class: "quiet", onclick: () => Voice.speak(prompt.text, locale()) }),
+      el("h2", { id: "screen-heading", tabindex: "-1", class: "question-text" }, prompt.text),
+      button(t("listen_again"), "speaker", { id: "listen", class: "quiet", onclick: () => Voice.speak(prompt.text, locale()) }),
       Voice.canSpeak(locale()) ? null : el("p", { class: "small" }, t("no_voice"))));
     if (prompt.proposed_by === "ai") out.push(notice("warn", "warning", el("p", {}, t("ai_suggested"))));
     if (state.heard) out.push(el("p", { class: "heard" }, t("you_said") + ": “" + state.heard + "”"));
@@ -273,7 +353,7 @@
       return out;
     }
     if (waiting) {
-      out.push(sending && navigator.onLine ? el("p", { class: "center", role: "status" }, t("loading"))
+      out.push(sending && navigator.onLine && !outbox.failure() ? el("p", { class: "center" }, t("loading"))
         : notice("warn", "clock", el("p", {}, t("saved_waiting"))));
       return out;
     }
@@ -281,13 +361,13 @@
     const options = prompt.options || [];
     if (isYesNo(options)) {
       out.push(el("div", { class: "yesno" },
-        button(options[0].label, "check", { class: "yes", onclick: () => { state.heard = ""; say(options[0].label); } }),
-        button(options[1].label, "cross", { class: "no", onclick: () => { state.heard = ""; say(options[1].label); } })));
+        button(options[0].label, "check", { id: "yn-yes", class: "yes", onclick: () => { state.heard = ""; say(options[0].label); } }),
+        button(options[1].label, "cross", { id: "yn-no", class: "no", onclick: () => { state.heard = ""; say(options[1].label); } })));
     } else if (options.length) {
       out.push(el("div", { class: "choices" }, options.map((option) => {
         const iconName = (CHOICE_ICONS[prompt.field] || {})[String(option.value)];
         return button(option.label, iconName, {
-          class: "choice",
+          id: "choice-" + option.value, class: "choice",
           onclick: () => { state.heard = ""; queue("answer", { field: prompt.field, value: option.value }); },
         });
       })));
@@ -295,7 +375,7 @@
 
     if (Voice.canListen) {
       out.push(el("div", { class: "mic-area" },
-        el("button", { type: "button", class: "mic" + (state.listening ? " on" : ""), "aria-label": t("speak_now"), disabled: state.listening, onclick: hear }, icon("mic")),
+        el("button", { type: "button", id: "mic", class: "mic" + (state.listening ? " on" : ""), "aria-label": t("speak_now"), disabled: state.listening, onclick: hear }, icon("mic")),
         el("p", {}, t(state.listening ? "listening" : "speak_now")),
         el("p", { class: "small" }, t("voice_note"))));
     } else {
@@ -311,7 +391,7 @@
     } },
       el("label", { for: "answer-text" }, t("type_here")),
       el("div", { class: "typed-row" }, input,
-        el("button", { type: "submit", class: "btn primary", "aria-label": t("send_text") }, icon("send")))));
+        el("button", { type: "submit", id: "answer-send", class: "btn primary", "aria-label": t("send_text") }, icon("send")))));
     return out;
   }
 
@@ -339,7 +419,7 @@
     return el("section", { class: "card consent" + (granted ? " granted" : "") },
       el("h3", { id: "c-" + scope }, t("consent_" + scope)),
       el("p", {}, t("consent_" + scope + "_why")),
-      el("button", { type: "button", class: "switch", role: "switch", "aria-checked": String(granted), "aria-labelledby": "c-" + scope,
+      el("button", { type: "button", id: "sw-" + scope, class: "switch", role: "switch", "aria-checked": String(granted), "aria-labelledby": "c-" + scope,
         onclick: async () => { await queue("consent", { scope: scope, granted: !granted }); } },
         el("span", { class: "knob" }, icon(granted ? "check" : "cross")),
         el("span", {}, t(granted ? "allowed" : "not_allowed")),
@@ -353,10 +433,13 @@
   async function sendStatement(getCsv, margin) {
     await live(async () => {
       const csv = await getCsv();
-      state.analysis = await call("POST", "statement", { csv: csv, margin_pct: margin }, 60000);
+      state.epoch++;
+      const analysis = await call("POST", "statement", { csv: csv, margin_pct: margin }, 60000);
+      state.epoch++;
+      state.analysis = analysis;
       state.review = null;
       state.otp = null;
-      applyInfo(await call("GET", ""));
+      await syncCase();
     });
   }
 
@@ -383,7 +466,7 @@
       el("div", { class: "field" }, el("label", { for: "margin" }, t("margin_label")), margin),
       el("div", { class: "stack" },
         el("div", {}, file, el("label", { for: "csv-file", class: "btn primary wide" }, icon("upload"), el("span", {}, t("upload_csv")))),
-        button(t("use_sample"), "list", { class: "wide", disabled: state.busy,
+        button(t("use_sample"), "list", { id: "use-sample", class: "wide", disabled: state.busy,
           onclick: () => sendStatement(async () => (await api("GET", "/api/sample-statement")).csv, Number(margin.value)) })),
       el("p", { class: "small" }, t("statement_not_kept")));
     if (state.info.has_statement) {
@@ -403,10 +486,11 @@
       el("div", { class: "narration-head" }, el("strong", {}, t("explain_title")),
         el("span", { class: "tag " + (lyzr ? "ai" : "") }, t(lyzr ? "by_lyzr" : "by_template"))),
       el("p", {}, text),
-      button(t("listen_again"), "speaker", { class: "quiet", onclick: () => Voice.speak(text, locale()) }));
+      el("p", { class: "small extra" }, t("extra_only")),
+      button(t("listen_again"), "speaker", { id: "listen-" + key, class: "quiet", onclick: () => Voice.speak(text, locale()) }));
   }
 
-  function schemeCard(match) {
+  function schemeCard(match, index) {
     const cites = match.claims.flatMap((c) => c.cites);
     const [kind] = VERDICTS[match.verdict] || ["off"];
     return el("section", { class: "card scheme " + kind },
@@ -415,12 +499,12 @@
       match.subsidy_estimate !== undefined ? el("p", { class: "figure" }, t("subsidy", { n: money(match.subsidy_estimate) + " (" + match.subsidy_rate_pct + "%)" })) : null,
       cites.some((c) => c.status === "CONFLICT") ? notice("warn", "warning", el("p", {}, t("conflict_warning"))) : null,
       el("ul", { class: "claims", lang: "en" }, match.claims.map((c) => el("li", {}, c.text))),
-      el("details", {}, el("summary", {}, t("why_rules")),
+      el("details", {}, el("summary", { id: "why-" + index }, t("why_rules")),
         cites.map((c) => el("div", { class: "cite" + (c.status === "CONFLICT" ? " conflict" : "") },
           el("p", {}, el("strong", {}, t("rule") + " " + c.rule), " ", el("span", { class: "tag", lang: "en" }, c.type + " · " + c.status)),
           c.note ? el("p", { class: "small", lang: "en" }, c.note) : null,
           el("p", { class: "small" }, t("verified_on", { n: c.verified_on })),
-          /^https?:/.test(c.source) ? el("a", { class: "source", href: c.source, target: "_blank", rel: "noopener noreferrer" }, t("source_link")) : null))));
+          /^https?:/.test(c.source) ? el("a", { id: "src-" + index + "-" + c.rule, class: "source", href: c.source, target: "_blank", rel: "noopener noreferrer" }, t("source_link")) : null))));
   }
 
   function bars(monthly) {
@@ -444,7 +528,7 @@
     if (!state.review) {
       if (state.busy) return [el("p", { class: "center" }, t("loading"))];
       if (state.info && !state.info.prompt.done) return [notice("warn", "talk", el("p", {}, t("finish_talk_first"))), nextButton("talk")];
-      return [button(t("retry"), "clock", { class: "wide", onclick: loadReview })];
+      return [button(t("retry"), "clock", { id: "retry", class: "wide", onclick: loadReview })];
     }
     return null;
   }
@@ -474,50 +558,103 @@
             return el("li", {}, el("span", { class: "points " + (points[1].startsWith("+") ? "good" : "bad") }, points[1]), el("span", {}, points[2]));
           }))),
         narration("memo"),
-        el("details", { class: "card" }, el("summary", {}, t("memo_title")), el("pre", { lang: "en" }, review.memo)));
+        el("details", { class: "card" }, el("summary", { id: "memo-summary" }, t("memo_title")), el("pre", { lang: "en" }, review.memo)));
     }
     out.push(el("p", { class: "small" }, t("bank_decides"), " ", simulated()));
     if (review.analysis) out.push(nextButton("send"));
     return out;
   }
 
+  // otp, approve and submit: whatever goes wrong, what the server now says about the case is what counts.
+  async function decide(work, succeeded) {
+    if (state.busy) return;
+    const caseId = state.caseId;
+    if (await live(work)) return;
+    const error = state.error;
+    if (!error || !caseId || state.caseId !== caseId) return;
+    if (OTP_ERRORS[error.message]) error.key = OTP_ERRORS[error.message];
+    const refused = error.status === 403 || error.status === 409;
+    if (refused) {
+      state.epoch++;
+      state.review = null;
+      state.otp = null;
+    }
+    try {
+      await syncCase();
+    } catch (e) {
+      if (e instanceof UI.Stale) return;
+      if (e.status === 401 || e.status === 404) return abandon();
+      state.stale = true;
+    }
+    if (refused) await loadReview();
+    if (state.caseId !== caseId) return;
+    const done = !refused && succeeded();            // the step went through and only its reply was lost
+    if (done) state.otp = null;
+    state.error = done ? null : error;
+    render();
+  }
+
   async function requestOtp() {
-    await live(async () => { state.otp = await call("POST", "otp"); });
+    await decide(async () => {
+      const shown = state.review.packet_hash, epoch = state.epoch;
+      const reply = await call("POST", "otp");
+      // the code is for what was on screen when it was asked for, and that is what gets approved
+      if (epoch === state.epoch && state.review) state.otp = { ...reply, packet_hash: shown };
+    }, () => false);
   }
 
   async function approve(code) {
-    const ok = await live(async () => {
-      await call("POST", "approve", { otp: code, packet_hash: state.review.packet_hash });
+    const asked = state.otp;
+    if (!asked) return;
+    await decide(async () => {
+      await call("POST", "approve", { otp: code, packet_hash: asked.packet_hash });
+      state.epoch++;
       state.otp = null;
       state.approved = true;
-      applyInfo(await call("GET", ""));
-    });
-    // the application changed under us: show the new one before anything is approved
-    if (!ok && state.error && state.error.status === 409) {
-      const error = state.error;
-      state.review = null;
-      state.otp = null;
-      await loadReview();
-      state.error = error;
-      render();
-    }
+      await syncCase();
+    }, () => state.approved);
   }
 
   async function submit() {
-    await live(async () => {
-      state.submission = await call("POST", "submit", undefined, 30000);
-      applyInfo(await call("GET", ""));
-    });
+    await decide(async () => {
+      const result = await call("POST", "submit", undefined, 30000);
+      state.epoch++;
+      state.submission = result;
+      await syncCase();
+    }, () => Boolean(state.submission));
+  }
+
+  function packetValue(field, value) {
+    if (value === null) return "-";
+    if (typeof value === "boolean") return t(value ? "yes" : "no");
+    if (MONEY_FIELDS.includes(field)) return money(value);
+    if (PERCENT_FIELDS.includes(field)) return value + "%";
+    if (field === "risk") return chip(BANDS, value, "band_");
+    if (field === "mode") return el("span", { class: "tag sim" }, value);
+    const key = { sector: "sector_", location: "loc_", entity: "ent_" }[field];
+    return key && I18N.STRINGS.en[key + value] ? t(key + value) : String(value);
+  }
+
+  const packetLabel = (field) => (I18N.STRINGS.en["pk_" + field] ? t("pk_" + field) : field);
+
+  // Everything the owner's approval covers, field by field, exactly as it is in the packet.
+  function packetCard(review) {
+    const rows = [];
+    for (const [name, value] of Object.entries(review.packet)) {
+      if (name === "schemes") continue;
+      const fields = value !== null && typeof value === "object" ? Object.entries(value) : [[name, value]];
+      rows.push(...fields.map(([field, v]) => row(packetLabel(field), packetValue(field, v))));
+    }
+    return el("section", { class: "card" }, el("h3", {}, t("summary")), el("dl", {}, rows),
+      el("h3", {}, packetLabel("schemes")),
+      el("div", { class: "chips" }, review.packet.schemes.map((m) => el("div", {}, el("strong", {}, m.scheme + " "), chip(VERDICTS, m.verdict, "verdict_")))),
+      el("p", { class: "small" }, t("ref_code") + ": ", el("code", {}, review.packet_hash.slice(0, 12))));
   }
 
   function approvalSection() {
     const review = state.review;
     if (!review.analysis) return [notice("warn", "rupee", el("p", {}, t("need_statement"))), nextButton("statement")];
-    const out = [el("section", { class: "card" }, el("h3", {}, t("summary")),
-      el("dl", {}, row(t("application_id"), review.packet.application_id), row(t("loan_amount"), money(review.packet.profile.loan_needed)),
-        row(t("emi"), money(review.dscr.emi))),
-      el("p", {}, chip(BANDS, review.risk.band, "band_")),
-      el("div", { class: "chips" }, review.matches.map((m) => el("div", {}, el("strong", {}, m.scheme + " "), chip(VERDICTS, m.verdict, "verdict_")))))];
+    const out = [packetCard(review)];
     if (state.submission) {
       out.push(notice("good", "check", el("p", {}, t("submitted")), el("p", {}, simulated())));
       return out;
@@ -525,11 +662,11 @@
     if (!(state.info && state.info.consents.share_with_lender)) return out.concat(consentRow("share_with_lender"));
     if (state.approved) {
       out.push(notice("good", "check", el("p", {}, t("approved_now"))),
-        button(t("submit"), "send", { class: "primary wide", disabled: state.busy, onclick: submit }));
+        button(t("submit"), "send", { id: "submit", class: "primary wide", disabled: state.busy, onclick: submit }));
       return out;
     }
     if (!state.otp) {
-      out.push(button(t("get_otp"), "shield", { class: "primary wide", disabled: state.busy, onclick: requestOtp }));
+      out.push(button(t("get_otp"), "shield", { id: "get-otp", class: "primary wide", disabled: state.busy, onclick: requestOtp }));
       return out;
     }
     const input = el("input", { id: "otp", class: "code", type: "text", inputmode: "numeric", autocomplete: "one-time-code",
@@ -545,8 +682,8 @@
         approve(code);
       } },
         el("label", { for: "otp" }, t("enter_otp")), input,
-        el("button", { type: "submit", class: "btn yes wide", disabled: state.busy }, icon("check"), el("span", {}, t("approve")))),
-      button(t("get_otp"), "clock", { class: "quiet", disabled: state.busy, onclick: requestOtp }));
+        el("button", { type: "submit", id: "approve", class: "btn yes wide", disabled: state.busy }, icon("check"), el("span", {}, t("approve")))),
+      button(t("get_otp"), "clock", { id: "otp-again", class: "quiet", disabled: state.busy, onclick: requestOtp }));
     return out;
   }
 
@@ -560,10 +697,14 @@
           ? el("img", { class: "qr", alt: t("qr_alt"), src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(ticket.qr_svg) })
           : el("p", { class: "small" }, t("no_qr")),
         el("p", { class: "small" }, t("valid_hours", { n: Math.max(1, Math.round(ticket.expires_in / 3600)) })),
-        el("p", {}, el("a", { href: "cafe.html", target: "_blank", rel: "noopener" }, t("open_cafe")))));
+        el("p", {}, el("a", { id: "open-cafe", href: "cafe.html", target: "_blank", rel: "noopener" }, t("open_cafe")))));
     }
-    out.push(button(t("cafe_get_code"), "shop", { class: "wide", disabled: state.busy,
-      onclick: () => live(async () => { state.ticket = await call("POST", "cafe-ticket"); }) }));
+    out.push(button(t("cafe_get_code"), "shop", { id: "cafe-code", class: "wide", disabled: state.busy,
+      onclick: () => live(async () => {
+        const epoch = state.epoch;
+        const reply = await call("POST", "cafe-ticket");
+        if (epoch === state.epoch) state.ticket = reply;
+      }) }));
     return out;
   }
 
@@ -589,9 +730,16 @@
     ];
   }
 
+  // Not queued, but nothing waiting may stand in its way: erasing the case makes those items pointless.
   async function erase() {
-    await live(async () => {
-      await call("DELETE", "");
+    await run(async () => {
+      try {
+        if (!navigator.onLine) throw new UI.ApiError(0, "network", "");
+        await call("DELETE", "");
+      } catch (e) {
+        if (e.network) e.key = "need_live";
+        throw e;
+      }
       await outbox.clear();
       forget();
       state.notice = { key: "deleted" };
@@ -601,16 +749,16 @@
   function footer() {
     return el("section", { class: "footer" },
       el("h2", { class: "visually-hidden" }, t("log_title")),
-      button(t("log_show"), "list", { class: "quiet wide", "aria-expanded": String(Boolean(state.audit)), onclick: () => {
+      button(t("log_show"), "list", { id: "log-toggle", class: "quiet wide", "aria-expanded": String(Boolean(state.audit)), onclick: () => {
         if (state.audit) { state.audit = null; return render(); }
         live(async () => { state.audit = await call("GET", "audit"); });
       } }),
       state.audit ? auditList() : null,
       state.confirmDelete
         ? el("div", { class: "card danger" }, el("p", {}, t("delete_confirm")),
-          el("div", { class: "yesno" }, button(t("delete_yes"), "trash", { class: "no", disabled: state.busy, onclick: erase }),
-            button(t("cancel"), "cross", { onclick: () => { state.confirmDelete = false; render(); } })))
-        : button(t("delete_data"), "trash", { class: "quiet wide danger-text", onclick: () => { state.confirmDelete = true; render(); } }),
+          el("div", { class: "yesno" }, button(t("delete_yes"), "trash", { id: "delete-yes", class: "no", disabled: state.busy, onclick: erase }),
+            button(t("cancel"), "cross", { id: "delete-cancel", onclick: () => { state.confirmDelete = false; render(); } })))
+        : button(t("delete_data"), "trash", { id: "delete", class: "quiet wide danger-text", onclick: () => { state.confirmDelete = true; render(); } }),
       el("p", { class: "small center" }, t("simulated_note")));
   }
 
@@ -623,6 +771,38 @@
     badge.textContent = show ? t("offline_badge", { n: state.pending.length }) : "";
   }
 
+  const stuckKey = () => (!state.pending.length || !outbox.failure() ? null
+    : navigator.onLine && outbox.failure() === "server" ? "server_stuck" : "saved_waiting");
+
+  // A waiting item that cannot get through: say why, and let the owner send it again or give it up.
+  function stuckCard() {
+    const key = stuckKey();
+    if (!key) return null;
+    return el("div", { class: "card stuck" }, notice("warn", "clock", el("p", {}, t(key))),
+      el("div", { class: "yesno" }, button(t("retry"), "clock", { id: "pending-retry", onclick: refresh }),
+        button(t("discard"), "trash", { id: "pending-discard", onclick: discardPending })));
+  }
+
+  // What a screen reader should hear about the screen as it now is.
+  function announcement() {
+    if (state.error) return UI.errorText(state.lang, state.error);
+    if (state.notice) return t(state.notice.key);
+    if (stuckKey()) return t(stuckKey());
+    if (state.busy) return t("loading");
+    if (!state.caseId) return "";
+    if (state.listening) return t("listening");
+    if (state.screen === "talk" && state.prompt) {
+      return (state.prompt.proposed_by === "ai" ? t("ai_suggested") + " " : "") + state.prompt.text;
+    }
+    if (state.screen === "send") {
+      if (state.submission) return t("submitted");
+      if (state.approved) return t("approved_now");
+      if (state.otp) return t("enter_otp");
+    }
+    if (state.screen === "statement" && state.analysis) return t("statement_read", { n: state.analysis.months });
+    return "";
+  }
+
   const SCREENS = { talk: talkScreen, consent: consentScreen, statement: statementScreen, review: reviewScreen, send: sendScreen };
 
   function render() {
@@ -632,38 +812,39 @@
     const nav = document.getElementById("nav");
     const main = document.getElementById("main");
     // keep what is being typed, and where the keyboard is, across a redraw
-    const focused = document.activeElement;
-    const keep = Array.from(main.querySelectorAll("input[type=text], select")).map((n) => [n.id, n.value, n === focused]);
+    focus.before();
+    const keep = Array.from(main.querySelectorAll("input[type=text], select")).map((n) => [n.id, n.value]);
     const open = Array.from(main.querySelectorAll("details"), (d) => d.open);
     const screenKey = state.caseId ? state.screen : "language";
 
     nav.hidden = !state.caseId;
     nav.replaceChildren(...STEPS.map(([screen, iconName]) => el("button", {
-      type: "button", class: "step", "aria-current": screen === state.screen ? "step" : null, onclick: () => go(screen) },
+      type: "button", id: "nav-" + screen, class: "step", "aria-current": screen === state.screen ? "step" : null, onclick: () => go(screen) },
       icon(iconName), el("span", {}, t("nav_" + screen)))));
 
     const content = [];
     if (state.notice) content.push(notice("warn", "warning", el("p", {}, t(state.notice.key)),
       state.notice.detail ? el("p", { class: "small", lang: "en" }, state.notice.detail) : null));
     content.push(errorBox(state.lang, state.error));
+    content.push(stuckCard());
     // without the case from the server (opened offline) there is nothing true to show beyond a way to retry
     const screen = state.info ? SCREENS[state.screen] || talkScreen : talkScreen;
     content.push(...(state.caseId ? screen() : languageScreen()));
-    if (state.busy) content.push(el("p", { class: "busy", role: "status" }, t("loading")));
+    if (state.busy) content.push(el("p", { class: "busy" }, t("loading")));
     if (state.caseId) content.push(footer());
     main.replaceChildren(...content.flat(2).filter(Boolean));
 
     if (main.dataset.screen === screenKey) {
-      for (const [id, value, hadFocus] of keep) {
+      for (const [id, value] of keep) {
         const node = id && document.getElementById(id);
-        if (!node) continue;
-        node.value = value;
-        if (hadFocus) node.focus();
+        if (node) node.value = value;
       }
       main.querySelectorAll("details").forEach((d, i) => { d.open = Boolean(open[i]); });
     }
     main.dataset.screen = screenKey;
     paintBadge();
+    focus.after(screenKey);
+    UI.announce(announcement());
 
     if (state.caseId && state.screen === "talk" && state.prompt && !state.listening && state.prompt.text !== spoken) {
       spoken = state.prompt.text;
@@ -673,7 +854,8 @@
 
   async function sync() {
     await outbox.flush();
-    if (state.caseId && !state.info && !state.busy) await refresh();      // opened while offline
+    // opened while offline, or a failed step left the case unread
+    if (state.caseId && (!state.info || state.stale) && !state.busy) await refresh();
     paintBadge();
   }
 
