@@ -425,7 +425,7 @@ class Cafe(Base):
         self.assertEqual(ticket["expires_in"], 86_400)
         view = self.svc.cafe_open(ticket["code"], "op1")
         self.assertEqual(set(view), {"application_id", "requested_amount", "sector", "document_checklist",
-                                     "steps", "operator_can_approve"})
+                                     "steps", "operator_can_approve", "guide"})
         self.assertEqual((view["requested_amount"], view["sector"]), (500_000, "manufacturing"))
         self.assertEqual(view["document_checklist"], cam.DOC_CHECKLIST)
         self.assertEqual(view["steps"], [{"step": s, "status": "PENDING"} for s in ("ekyc", "attest_documents", "portal_upload")])
