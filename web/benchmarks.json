@@ -330,7 +330,7 @@
     "outcome": "not_understood"
    }
   ],
-  "note": "Hand-written code-mixed utterances by the project's authors, not recordings of real users, not reviewed by native speakers, and typed text only (no speech recognition). A parsed value is always read back and stored only after the owner says yes."
+  "note": "Code-mixed test sentences composed by an AI coding assistant that had read the parser's code, so they may favour it. Not recordings of real users, not reviewed by native speakers, typed text only (no speech recognition). A parsed value is always read back and stored only after the owner says yes."
  },
  "citations": {
   "profiles": 27648,
@@ -503,7 +503,7 @@
     "blocked": true
    }
   ],
-  "note": "Scripted scenarios written by the project's authors against CaseService; blocked means the expected refusal and no approval or submission left behind. Not a penetration test: HTTP tokens and rate limits are covered by the unit tests, not counted here."
+  "note": "Our own scripted scenarios against CaseService; blocked means the expected refusal and no approval or submission left behind. Not a penetration test: HTTP tokens and rate limits are covered by the unit tests, not counted here."
  },
  "risk": {
   "population": 4000,
@@ -579,8 +579,8 @@
  "latency": {
   "runs": 50,
   "llm": false,
-  "median_ms": 3.0,
-  "max_ms": 7.74,
+  "median_ms": 3.02,
+  "max_ms": 6.73,
   "python": "3.14.4",
   "system": "Linux",
   "note": "In-process call on the development machine: no HTTP, no network, not a phone. The database is on the disk the results are written to. Varies from run to run."

@@ -66,7 +66,7 @@ Results of 6 December 2026 ([`eval/results.json`](eval/results.json)), offline, 
 
 | Benchmark | Result |
 |---|---|
-| Answer parser, 135 hand-written code-mixed utterances | **108 correct (80%)**, 27 not understood (asked again), 0 read as a wrong value |
+| Answer parser, 135 code-mixed test sentences | **108 correct (80%)**, 27 not understood (asked again), 0 read as a wrong value |
 | By language | English 74.1%, Hindi 81.5%, Kannada 85.2%, Tamil 85.2%, Telugu 74.1% |
 | Weakest questions | loan amount 66.7%, age 66.7% |
 | Claims naming a known rule, 27,648 profiles | 151,584 of 151,584 (100%) |
@@ -77,7 +77,7 @@ Results of 6 December 2026 ([`eval/results.json`](eval/results.json)), offline, 
 
 How to read these:
 
-- The utterances were written by the project's authors (with an AI coding assistant) who also built the parser. They are typed text, not speech from real users, and not native-speaker checked. Expect lower accuracy in the field.
+- The test sentences were composed by an AI coding assistant that had read the parser's code, so they may favour it. They are typed text, not speech from real users, and not native-speaker checked. Expect lower accuracy in the field.
 - The main misses are numbers said as words ("two lakh", "अट्ठाईस"), verb forms and endings the word lists lack, and indirect answers ("nothing is pending").
 - "0 wrong values" holds for this set only. Found outside it: "saade 5 lakh" and "sawa 5 lakh" are read as 5,00,000; "5,5 lakh" as 55,00,000; "it wasn't new" and "కొత్తది కాదండి" as New business. The read-back is the protection: nothing is stored until the owner says yes.
 - Citation coverage checks that a rule ID exists and has a link, not that the source supports the sentence.

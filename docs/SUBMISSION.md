@@ -35,7 +35,7 @@ TECHNOLOGY
 Python standard library server and SQLite; a web app with a service worker and no build step or CDN. One optional package (segno) draws the QR code. 257 automated tests.
 
 MEASURED (offline, synthetic data, 6 December 2026; `eval/results.json`)
-- Answer parser: 108 of 135 hand-written code-mixed utterances read correctly (80%); the other 27 were asked again and none in this set was read as a wrong value. By language: English 74.1%, Hindi 81.5%, Kannada 85.2%, Tamil 85.2%, Telugu 74.1%. These are our own typed test sentences, not users' speech.
+- Answer parser: 108 of 135 code-mixed test sentences read correctly (80%); the other 27 were asked again and none in this set was read as a wrong value. By language: English 74.1%, Hindi 81.5%, Kannada 85.2%, Tamil 85.2%, Telugu 74.1%. These are typed sentences composed with an AI assistant that had read the parser, not users' speech, so they may flatter it.
 - Citations: 151,584 of 151,584 claims over 27,648 profiles name a known rule; 0 of 28,608 claims on conflicting sources state a number.
 - Safety: 26 of 26 scripted forbidden attempts to get a code, approve or submit were refused; a properly approved application went through.
 - Fairness harness (synthetic, calibrated by construction): approval parity 0.959 by gender and 0.984 by region; women had more thin files (4.3% against 1.0%), which are asked for more data rather than rejected. This is not evidence about real borrowers.
@@ -59,7 +59,7 @@ Lenders spend time on incomplete files. We propose that banks and NBFCs pay for 
 - [ ] Test live Lyzr in all five languages; check the "Lyzr agent" label and `AI_CALL` entries. Then update the text above and the README.
 - [ ] Install `segno` (`pip install -r requirements.txt`, in a virtual environment) and scan one Cafe QR code.
 - [ ] Test on a real Android phone with Chrome, including voice. The phone needs HTTPS or localhost; one option is USB debugging with `adb reverse tcp:8000 tcp:8000` (not tried by us).
-- [ ] Native-speaker review of Hindi, Kannada, Tamil and Telugu texts and of the test utterances.
+- [ ] Native-speaker review of Hindi, Kannada, Tamil and Telugu texts and of the test sentences; collect some sentences from real speakers and report those results separately.
 - [ ] Re-verify every scheme rule against current official sources, **including whether each scheme is still open for new applications**.
 - [ ] Check the older pitch deck and form text: remove or mark as planned anything not in this prototype (for example WhatsApp/SMS fallback, hand-ledger input, voice-PIN approval, identity-document consent, low-end phone support), and correct test counts and dates.
 - [ ] Record the demo video ([`DEMO_SCRIPT.md`](DEMO_SCRIPT.md)).

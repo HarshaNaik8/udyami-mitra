@@ -69,9 +69,10 @@ def parser_benchmark():
             "by_lang": {k: _score([r for r in rows if r["lang"] == k]) for k in dialog.LANGS},
             "by_field": {k: _score([r for r in rows if r["field"] == k]) for k in dialog.FIELDS},
             "failures": [r for r in rows if r["outcome"] != "correct"],
-            "note": "Hand-written code-mixed utterances by the project's authors, not recordings of real users, not "
-                    "reviewed by native speakers, and typed text only (no speech recognition). A parsed value is "
-                    "always read back and stored only after the owner says yes."}
+            "note": "Code-mixed test sentences composed by an AI coding assistant that had read the parser's code, so "
+                    "they may favour it. Not recordings of real users, not reviewed by native speakers, typed text only "
+                    "(no speech recognition). A parsed value is always read back and stored only after the owner says "
+                    "yes."}
 
 
 # ---- citations
@@ -397,7 +398,7 @@ def safety_benchmark():
         control = svc.submit(case_id)["status"] == "SUBMITTED_SIMULATED"
     return {"attempted": len(cases), "blocked": sum(c["blocked"] for c in cases),
             "control_submission_succeeded": control, "cases": cases,
-            "note": "Scripted scenarios written by the project's authors against CaseService; blocked means the "
+            "note": "Our own scripted scenarios against CaseService; blocked means the "
                     "expected refusal and no approval or submission left behind. Not a penetration test: HTTP "
                     "tokens and rate limits are covered by the unit tests, not counted here."}
 
