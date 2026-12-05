@@ -35,7 +35,7 @@ def settings(env) -> dict:
             "db_path": read("DB_PATH", "udyami.db"),
             # demo mode shows the SIMULATED OTP in the reply, so anything unrecognised turns it off
             "demo_mode": read("DEMO_MODE", "1").lower() in ("1", "true", "yes", "on"),
-            "pin": pin or f"{secrets.randbelow(10 ** 6):06d}", "pin_generated": not pin}
+            "pin": pin or f"{secrets.randbelow(10 ** 8):08d}", "pin_generated": not pin}
 
 
 def main():

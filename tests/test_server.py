@@ -539,14 +539,29 @@ class Hardening(Base):
         self.assertEqual(self.guess("10.0.0.1", PIN), 429)
         self.assertEqual(self.guess("::ffff:10.0.0.2", PIN), 200)
 
-    def test_global_pin_cap_and_bounded_memory(self):
+    def test_global_pin_cap_still_lets_a_clean_client_in(self):
         self.assertEqual([self.guess(f"10.0.{n}.1") for n in range(20)], [401] * 20)
-        self.assertEqual({self.guess(f"10.1.{n}.1") for n in range(200)}, {429})
-        self.assertEqual(self.guess("192.0.2.7", PIN), 429)
-        self.assertEqual(len(self.server._pin_failures), 20)
+        self.assertEqual(self.guess("10.0.0.1"), 429)         # one failure is enough once the cap is reached
+        self.assertEqual(self.guess("10.0.0.1", PIN), 429)
+        self.assertEqual(self.guess("192.0.2.7", PIN), 200)   # the real operator
+        self.assertEqual(self.guess("192.0.2.8"), 401)        # a clean client gets one guess...
+        self.assertEqual(self.guess("192.0.2.8", PIN), 429)   # ...and no second
+        self.clock.now += 301
+        self.assertEqual(self.guess("10.0.0.1", PIN), 200)
+        self.assertEqual(self.server._pin_failures, {})
+
+    def test_per_client_limit_holds_below_the_global_cap(self):
+        self.assertEqual([self.guess("10.0.0.1") for _ in range(6)], [401] * 5 + [429])
+        self.assertEqual(self.guess("10.0.0.2"), 401)
+
+    def test_pin_table_stays_bounded_with_many_addresses(self):
+        statuses = [self.guess(f"10.{n // 250}.{n % 250}.1") for n in range(2000)]
+        self.assertEqual(statuses, [401] * 256 + [429] * 1744)
+        self.assertEqual(len(self.server._pin_failures), 256)
+        self.assertLessEqual(max(map(len, self.server._pin_failures.values())), 5)
+        self.assertEqual(self.guess("192.0.2.7", PIN), 429)   # full: no new client is checked, so guesses stay capped
         self.clock.now += 301
         self.assertEqual(self.guess("192.0.2.7", PIN), 200)
-        self.assertEqual(len(self.server._pin_failures), 0)
 
     def test_short_pin_is_refused(self):
         for pin in ("", "1", "12345"):
@@ -569,7 +584,7 @@ class Hardening(Base):
                 self.assertEqual((status, data["error"]), (415, "unsupported_media_type"), kind)
         host = ("Host", f"127.0.0.1:{self.port}")
         self.assertEqual(self.raw_request("POST", "/api/cafe/login", [host], body)[0], 415)
-        self.assertEqual(self.server._pin_failures, [])
+        self.assertEqual(self.server._pin_failures, {})
         self.assertTrue(self.operator())
         self.assertEqual(self.call("POST", "/api/cases", raw=b'{"lang":"en"}',
                                    content_type="Application/JSON; charset=utf-8")[0], 200)
@@ -591,7 +606,7 @@ class Hardening(Base):
         body = json.dumps({"operator_id": "op1", "pin": "000000"}).encode()
         headers = [("Host", "evil.example"), ("Content-Type", "application/json")]
         self.assertEqual(self.raw_request("POST", "/api/cafe/login", headers, body)[0], 421)
-        self.assertEqual(self.server._pin_failures, [])
+        self.assertEqual(self.server._pin_failures, {})
 
     def test_host_list_applies_only_to_loopback_binds(self):
         self.assertIsNone(allowed_hosts("0.0.0.0", 8000))
@@ -600,25 +615,49 @@ class Hardening(Base):
         self.assertIn("[::1]:8000", allowed_hosts("::1", 8000))
         self.assertIn("localhost", allowed_hosts("127.0.0.1", 80))         # browsers leave out port 80
 
-    def test_unknown_cafe_codes_are_limited_per_operator_token(self):
+    def look_up(self, address, operator_id, code="WRONG"):
+        try:
+            self.server.check_code(address, operator_id, code)
+        except HttpError as e:
+            return e.status
+        return 200
+
+    def test_unknown_cafe_codes_are_limited_and_a_new_login_does_not_reset_it(self):
         cid, token = self.profile_case()
         self.consent(cid, token, "cafe_assist")
         code = self.ok("POST", f"/api/cases/{cid}/cafe-ticket", token=token)["code"]
-        operator, other = self.operator(), self.operator("op2")
+        operator = self.operator()
         for _ in range(12):                                   # real codes never count
             self.ok("GET", f"/api/cafe/tickets/{code}", token=operator)
         statuses = [self.call("GET", f"/api/cafe/tickets/WRONG{n}", token=operator)[0] for n in range(5)]
         statuses += [self.call("POST", f"/api/cafe/tickets/WRONG{n}/step", {"step": "ekyc"}, operator)[0]
                      for n in range(5)]
         self.assertEqual(statuses, [404] * 10)
-        for method, path, body in (("GET", "WRONG", None), ("GET", code, None),
-                                   ("POST", f"{code}/step", {"step": "ekyc"})):
-            status, data, _ = self.call(method, f"/api/cafe/tickets/{path}", body, operator)
-            self.assertEqual((status, data["error"]), (429, "too_many_requests"), path)
-        self.ok("GET", f"/api/cafe/tickets/{code}", token=other)
+        for who in (operator, self.operator(), self.operator("op2")):          # same token, same id, same address
+            for method, path, body in (("GET", "WRONG", None), ("GET", code, None),
+                                       ("POST", f"{code}/step", {"step": "ekyc"})):
+                status, data, _ = self.call(method, f"/api/cafe/tickets/{path}", body, who)
+                self.assertEqual((status, data["error"]), (429, "too_many_requests"), path)
         self.clock.now += 301
-        self.ok("GET", f"/api/cafe/tickets/{code}", token=operator)
-        self.assertEqual(self.server._code_misses, {})
+        self.ok("GET", f"/api/cafe/tickets/{code}", token=self.operator())
+        self.assertEqual(self.server._code_misses, [])
+
+    def test_code_misses_count_per_client_address(self):
+        self.assertEqual([self.look_up(f"2001:db8:1:2::{n}", f"op{n}") for n in range(1, 11)], [200] * 10)
+        self.assertEqual(self.look_up("2001:db8:1:2:ffff::1", "fresh"), 429)
+        self.assertEqual(self.look_up("2001:db8:1:3::1", "fresh"), 200)
+
+    def test_code_misses_count_per_operator_id(self):
+        self.assertEqual([self.look_up(f"10.0.0.{n}", "op1") for n in range(10)], [200] * 10)
+        self.assertEqual(self.look_up("10.0.1.1", "op1"), 429)
+        self.assertEqual(self.look_up("10.0.1.1", "op2"), 200)
+
+    def test_code_misses_have_a_global_cap_and_bounded_memory(self):
+        self.assertEqual([self.look_up(f"10.0.0.{n}", f"op{n}") for n in range(30)], [200] * 30)
+        self.assertEqual({self.look_up(f"10.1.{n}.1", f"other{n}") for n in range(200)}, {429})
+        self.assertEqual(len(self.server._code_misses), 30)
+        self.clock.now += 301
+        self.assertEqual(self.look_up("10.1.0.1", "other"), 200)
 
     def test_parallel_code_guesses_do_not_beat_the_limit(self):
         operator, statuses = self.operator(), []
@@ -652,12 +691,15 @@ class Entry(unittest.TestCase):
         self.assertEqual({k: defaults[k] for k in ("host", "port", "db_path", "demo_mode", "pin_generated")},
                          {"host": "127.0.0.1", "port": 8000, "db_path": "udyami.db", "demo_mode": True,
                           "pin_generated": True})
-        self.assertRegex(defaults["pin"], r"^\d{6}$")
+        self.assertRegex(defaults["pin"], r"^\d{8}$")
         chosen = entry.settings({"HOST": "0.0.0.0", "PORT": "9", "DB_PATH": "x.db", "DEMO_MODE": "0",
                                  "CAFE_OPERATOR_PIN": "111222"})
         self.assertEqual(chosen, {"host": "0.0.0.0", "port": 9, "db_path": "x.db", "demo_mode": False,
                                   "pin": "111222", "pin_generated": False})
         self.assertFalse(entry.settings({"DEMO_MODE": "false"})["demo_mode"])
+        with mock.patch.object(entry.secrets, "randbelow", return_value=42) as drawn:
+            self.assertEqual(entry.settings({})["pin"], "00000042")
+        drawn.assert_called_once_with(10 ** 8)
 
 
 if __name__ == "__main__":

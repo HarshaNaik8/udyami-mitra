@@ -31,8 +31,12 @@ DRAIN_LIMIT = 8 * MAX_BODY                # read this much of an oversized body 
 MAX_KEY = 200
 OPERATOR_TTL_S = 8 * 3600
 MIN_PIN = 6
-PIN_FAILURES, PIN_FAILURES_TOTAL, PIN_WINDOW_S = 5, 20, 300           # per client, and from all clients together
-CODE_MISSES, CODE_WINDOW_S = 10, 300                                  # unknown café codes per operator token
+PIN_WINDOW_S = 300
+PIN_FAILURES = 5                          # wrong PINs per client
+PIN_FAILURES_TOTAL = 20                   # from all clients: after this, only a client with none gets a guess
+PIN_CLIENTS = 256                         # failing clients remembered; when full, no new client is checked
+CODE_WINDOW_S = 300
+CODE_MISSES, CODE_MISSES_TOTAL = 10, 30   # unknown café codes: per client and per operator_id; from everyone
 STATUS = {"not_found": 404, "forbidden": 403, "bad_request": 400, "conflict": 409, "consent_required": 403}
 SECURITY_HEADERS = (
     ("X-Content-Type-Options", "nosniff"),
@@ -147,8 +151,8 @@ class Server(ThreadingHTTPServer):
         self.service, self.operator_pin = service, operator_pin
         self.web_root, self.sample_path = Path(web_root), Path(sample_path)
         self.allowed_hosts = allowed_hosts(*self.server_address[:2])
-        self._pin_lock, self._pin_failures = threading.Lock(), []     # (time, client): never above the total cap
-        self._code_lock, self._code_misses = threading.Lock(), {}     # operator token hash -> times
+        self._pin_lock, self._pin_failures = threading.Lock(), {}     # client -> times of its wrong PINs
+        self._code_lock, self._code_misses = threading.Lock(), []     # (time, client, operator_id)
         self._key_lock, self._keys = threading.Lock(), {}
 
     def handle_error(self, request, client_address):
@@ -157,28 +161,39 @@ class Server(ThreadingHTTPServer):
             log.error("request failed: %s", error.__name__)
 
     def check_pin(self, address, pin):
-        """One guess. Checked and counted under one lock, so parallel guesses cannot slip past the limits."""
+        """One guess. Checked and counted under one lock, so parallel guesses cannot slip past the limits.
+
+        Under a flood from many addresses, an operator with no wrong PIN of their own can still log in.
+        """
         client = _client_key(address)
         with self._pin_lock:
             now = self.service.clock()
-            self._pin_failures = [(t, c) for t, c in self._pin_failures if now - t < PIN_WINDOW_S]
-            if (len(self._pin_failures) >= PIN_FAILURES_TOTAL
-                    or sum(c == client for _, c in self._pin_failures) >= PIN_FAILURES):
+            self._pin_failures = {c: kept for c, times in self._pin_failures.items()
+                                  if (kept := [t for t in times if now - t < PIN_WINDOW_S])}
+            own = len(self._pin_failures.get(client, ()))
+            crowded = sum(map(len, self._pin_failures.values())) >= PIN_FAILURES_TOTAL
+            if (own >= PIN_FAILURES or (own and crowded)
+                    or (not own and len(self._pin_failures) >= PIN_CLIENTS)):
                 raise _too_many("too many wrong PINs: try again later")
             if not hmac.compare_digest(pin.encode("utf-8"), self.operator_pin.encode("utf-8")):
-                self._pin_failures.append((now, client))
+                self._pin_failures.setdefault(client, []).append(now)
                 raise _unauthorized("wrong PIN")
 
-    def check_code(self, token_hash, code):
-        """Before a café lookup: refuse an operator who keeps naming codes that do not exist, and count this one."""
+    def check_code(self, address, operator_id, code):
+        """Before a café lookup: refuse whoever keeps naming codes that do not exist, and count this one.
+
+        Counted by address and operator_id, not by token, so logging in again does not start afresh.
+        """
+        client = _client_key(address)
         with self._code_lock:
             now = self.service.clock()
-            self._code_misses = {who: kept for who, times in self._code_misses.items()
-                                 if (kept := [t for t in times if now - t < CODE_WINDOW_S])}
-            if len(self._code_misses.get(token_hash, ())) >= CODE_MISSES:
+            self._code_misses = [m for m in self._code_misses if now - m[0] < CODE_WINDOW_S]
+            if (len(self._code_misses) >= CODE_MISSES_TOTAL
+                    or sum(c == client for _, c, _ in self._code_misses) >= CODE_MISSES
+                    or sum(o == operator_id for _, _, o in self._code_misses) >= CODE_MISSES):
                 raise _too_many("too many unknown Cafe codes: try again later")
             if not self.service.cafe_code_known(code):
-                self._code_misses.setdefault(token_hash, []).append(now)
+                self._code_misses.append((now, client, operator_id))
 
     @contextmanager
     def key_lock(self, name):
@@ -325,12 +340,12 @@ class Handler(BaseHTTPRequestHandler):
             case ["cafe", "tickets", code] if code:
                 self._expect("/api/cafe/tickets/{code}", "GET")
                 operator = self._token("operator")
-                self.server.check_code(operator["token_hash"], code)
+                self.server.check_code(self.client_address[0], operator["operator_id"], code)
                 return self.server.service.cafe_open(code, operator["operator_id"])
             case ["cafe", "tickets", code, "step"] if code:
                 self._expect("/api/cafe/tickets/{code}/step", "POST")
                 operator, step = self._token("operator"), _json_body(raw).get("step")
-                self.server.check_code(operator["token_hash"], code)
+                self.server.check_code(self.client_address[0], operator["operator_id"], code)
                 # not stored for replay: a repeated step changes nothing, and the access checks must run every time
                 return self.server.service.cafe_step(code, operator["operator_id"], step)
         raise HttpError(404, "not_found", "no such route")
