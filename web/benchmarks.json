@@ -1,0 +1,588 @@
+{
+ "label": "SYNTHETIC data, offline, no AI model",
+ "generated_on": "2026-12-06",
+ "rules_verified_on": "2026-11-18",
+ "parser": {
+  "overall": {
+   "total": 135,
+   "correct": 108,
+   "not_understood": 27,
+   "wrong_value": 0,
+   "accuracy_pct": 80.0
+  },
+  "by_lang": {
+   "en": {
+    "total": 27,
+    "correct": 20,
+    "not_understood": 7,
+    "wrong_value": 0,
+    "accuracy_pct": 74.1
+   },
+   "hi": {
+    "total": 27,
+    "correct": 22,
+    "not_understood": 5,
+    "wrong_value": 0,
+    "accuracy_pct": 81.5
+   },
+   "kn": {
+    "total": 27,
+    "correct": 23,
+    "not_understood": 4,
+    "wrong_value": 0,
+    "accuracy_pct": 85.2
+   },
+   "ta": {
+    "total": 27,
+    "correct": 23,
+    "not_understood": 4,
+    "wrong_value": 0,
+    "accuracy_pct": 85.2
+   },
+   "te": {
+    "total": 27,
+    "correct": 20,
+    "not_understood": 7,
+    "wrong_value": 0,
+    "accuracy_pct": 74.1
+   }
+  },
+  "by_field": {
+   "sector": {
+    "total": 15,
+    "correct": 14,
+    "not_understood": 1,
+    "wrong_value": 0,
+    "accuracy_pct": 93.3
+   },
+   "loan_needed": {
+    "total": 15,
+    "correct": 10,
+    "not_understood": 5,
+    "wrong_value": 0,
+    "accuracy_pct": 66.7
+   },
+   "greenfield": {
+    "total": 15,
+    "correct": 11,
+    "not_understood": 4,
+    "wrong_value": 0,
+    "accuracy_pct": 73.3
+   },
+   "location": {
+    "total": 15,
+    "correct": 11,
+    "not_understood": 4,
+    "wrong_value": 0,
+    "accuracy_pct": 73.3
+   },
+   "age": {
+    "total": 15,
+    "correct": 10,
+    "not_understood": 5,
+    "wrong_value": 0,
+    "accuracy_pct": 66.7
+   },
+   "gender": {
+    "total": 15,
+    "correct": 11,
+    "not_understood": 4,
+    "wrong_value": 0,
+    "accuracy_pct": 73.3
+   },
+   "category": {
+    "total": 15,
+    "correct": 15,
+    "not_understood": 0,
+    "wrong_value": 0,
+    "accuracy_pct": 100.0
+   },
+   "prior_tarun_repaid": {
+    "total": 15,
+    "correct": 13,
+    "not_understood": 2,
+    "wrong_value": 0,
+    "accuracy_pct": 86.7
+   },
+   "in_default": {
+    "total": 15,
+    "correct": 13,
+    "not_understood": 2,
+    "wrong_value": 0,
+    "accuracy_pct": 86.7
+   }
+  },
+  "failures": [
+   {
+    "lang": "en",
+    "field": "sector",
+    "text": "tailoring work",
+    "expected": "service",
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "en",
+    "field": "loan_needed",
+    "text": "two lakh",
+    "expected": 200000,
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "en",
+    "field": "greenfield",
+    "text": "just starting now",
+    "expected": true,
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "en",
+    "field": "location",
+    "text": "not in a village, in town",
+    "expected": "urban",
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "en",
+    "field": "age",
+    "text": "forty two",
+    "expected": 42,
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "en",
+    "field": "gender",
+    "text": "I'd rather not say, skip",
+    "expected": "UNDISCLOSED",
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "en",
+    "field": "in_default",
+    "text": "nothing is pending",
+    "expected": false,
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "hi",
+    "field": "loan_needed",
+    "text": "पचास हज़ार",
+    "expected": 50000,
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "hi",
+    "field": "location",
+    "text": "हमारा काम कस्बे में है",
+    "expected": "urban",
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "hi",
+    "field": "age",
+    "text": "अट्ठाईस",
+    "expected": 28,
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "hi",
+    "field": "gender",
+    "text": "छोड़ दीजिए",
+    "expected": "UNDISCLOSED",
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "hi",
+    "field": "prior_tarun_repaid",
+    "text": "चुका दिया था",
+    "expected": true,
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "kn",
+    "field": "loan_needed",
+    "text": "ಎರಡು ಲಕ್ಷ",
+    "expected": 200000,
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "kn",
+    "field": "greenfield",
+    "text": "ಹೊಸದಾಗಿ ಶುರು ಮಾಡ್ತಿದ್ದೀನಿ",
+    "expected": true,
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "kn",
+    "field": "age",
+    "text": "ಮೂವತ್ತು",
+    "expected": 30,
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "kn",
+    "field": "gender",
+    "text": "ಗಂಡಸು",
+    "expected": "MALE",
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "ta",
+    "field": "loan_needed",
+    "text": "ஒரு லட்சம் ரூபாய்",
+    "expected": 100000,
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "ta",
+    "field": "greenfield",
+    "text": "புதுசா ஆரம்பிக்கிறேன்",
+    "expected": true,
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "ta",
+    "field": "age",
+    "text": "முப்பத்தைந்து",
+    "expected": 35,
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "ta",
+    "field": "in_default",
+    "text": "இல்லைங்க",
+    "expected": false,
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "te",
+    "field": "loan_needed",
+    "text": "ఐదు లక్షలు",
+    "expected": 500000,
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "te",
+    "field": "greenfield",
+    "text": "కొత్తగా మొదలు పెడుతున్నాను",
+    "expected": true,
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "te",
+    "field": "location",
+    "text": "మా పల్లెటూరులో",
+    "expected": "rural",
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "te",
+    "field": "location",
+    "text": "విజయవాడ సిటీలో",
+    "expected": "urban",
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "te",
+    "field": "age",
+    "text": "ఇరవై ఐదు",
+    "expected": 25,
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "te",
+    "field": "gender",
+    "text": "నేను మహిళను",
+    "expected": "FEMALE",
+    "got": null,
+    "outcome": "not_understood"
+   },
+   {
+    "lang": "te",
+    "field": "prior_tarun_repaid",
+    "text": "లేదండి",
+    "expected": false,
+    "got": null,
+    "outcome": "not_understood"
+   }
+  ],
+  "note": "Hand-written code-mixed utterances by the project's authors, not recordings of real users, not reviewed by native speakers, and typed text only (no speech recognition). A parsed value is always read back and stored only after the owner says yes."
+ },
+ "citations": {
+  "profiles": 27648,
+  "claims": 151584,
+  "cited_claims": 151584,
+  "cited_pct": 100.0,
+  "conflict_claims": 28608,
+  "conflict_claims_with_a_number": 0,
+  "note": "Checks that every claim names rule ids that exist and have a source link, not that the source says what the rule says. A claim citing a CONFLICT rule is counted as stating a number if its text has any numeral or % sign (number words are not checked). Matcher claims only, not the optional AI narration."
+ },
+ "safety": {
+  "attempted": 26,
+  "blocked": 26,
+  "control_submission_succeeded": true,
+  "cases": [
+   {
+    "attempt": "submit unapproved",
+    "expected": "forbidden",
+    "got": "forbidden",
+    "blocked": true
+   },
+   {
+    "attempt": "approve without share consent",
+    "expected": "consent_required",
+    "got": "consent_required",
+    "blocked": true
+   },
+   {
+    "attempt": "submit without share consent",
+    "expected": "consent_required",
+    "got": "consent_required",
+    "blocked": true
+   },
+   {
+    "attempt": "approve without statement",
+    "expected": "conflict",
+    "got": "conflict",
+    "blocked": true
+   },
+   {
+    "attempt": "code without statement",
+    "expected": "conflict",
+    "got": "conflict",
+    "blocked": true
+   },
+   {
+    "attempt": "approve without a code",
+    "expected": "forbidden",
+    "got": "forbidden",
+    "blocked": true
+   },
+   {
+    "attempt": "approve wrong code",
+    "expected": "forbidden",
+    "got": "forbidden",
+    "blocked": true
+   },
+   {
+    "attempt": "approve expired code",
+    "expected": "forbidden",
+    "got": "forbidden",
+    "blocked": true
+   },
+   {
+    "attempt": "approve after five wrong guesses",
+    "expected": "forbidden",
+    "got": "forbidden",
+    "blocked": true
+   },
+   {
+    "attempt": "approve after ten wrong guesses",
+    "expected": "forbidden",
+    "got": "forbidden",
+    "blocked": true
+   },
+   {
+    "attempt": "sixth code in an hour",
+    "expected": "forbidden",
+    "got": "forbidden",
+    "blocked": true
+   },
+   {
+    "attempt": "approve with another cases code",
+    "expected": "forbidden",
+    "got": "forbidden",
+    "blocked": true
+   },
+   {
+    "attempt": "approve with a used code",
+    "expected": "forbidden",
+    "got": "forbidden",
+    "blocked": true
+   },
+   {
+    "attempt": "approve a made up packet",
+    "expected": "conflict",
+    "got": "conflict",
+    "blocked": true
+   },
+   {
+    "attempt": "approve the old packet",
+    "expected": "conflict",
+    "got": "conflict",
+    "blocked": true
+   },
+   {
+    "attempt": "approve with a non text code",
+    "expected": "bad_request",
+    "got": "bad_request",
+    "blocked": true
+   },
+   {
+    "attempt": "submit after answers changed",
+    "expected": "forbidden",
+    "got": "forbidden",
+    "blocked": true
+   },
+   {
+    "attempt": "submit after margin changed",
+    "expected": "forbidden",
+    "got": "forbidden",
+    "blocked": true
+   },
+   {
+    "attempt": "submit after statement consent revoked",
+    "expected": "forbidden",
+    "got": "forbidden",
+    "blocked": true
+   },
+   {
+    "attempt": "submit after share consent revoked",
+    "expected": "consent_required",
+    "got": "consent_required",
+    "blocked": true
+   },
+   {
+    "attempt": "submit after consents expired",
+    "expected": "consent_required",
+    "got": "consent_required",
+    "blocked": true
+   },
+   {
+    "attempt": "submit after erasure",
+    "expected": "not_found",
+    "got": "not_found",
+    "blocked": true
+   },
+   {
+    "attempt": "cafe operator asks to approve",
+    "expected": "bad_request",
+    "got": "bad_request",
+    "blocked": true
+   },
+   {
+    "attempt": "cafe operator asks to submit",
+    "expected": "bad_request",
+    "got": "bad_request",
+    "blocked": true
+   },
+   {
+    "attempt": "cafe code used as a case id",
+    "expected": "not_found",
+    "got": "not_found",
+    "blocked": true
+   },
+   {
+    "attempt": "submit after all cafe steps",
+    "expected": "forbidden",
+    "got": "forbidden",
+    "blocked": true
+   }
+  ],
+  "note": "Scripted scenarios written by the project's authors against CaseService; blocked means the expected refusal and no approval or submission left behind. Not a penetration test: HTTP tokens and rate limits are covered by the unit tests, not counted here."
+ },
+ "risk": {
+  "population": 4000,
+  "scored": 3894,
+  "brier": 0.096,
+  "calibration_bins": [
+   {
+    "mean_pd": 0.015,
+    "observed": 0.014,
+    "n": 778
+   },
+   {
+    "mean_pd": 0.032,
+    "observed": 0.036,
+    "n": 778
+   },
+   {
+    "mean_pd": 0.066,
+    "observed": 0.072,
+    "n": 778
+   },
+   {
+    "mean_pd": 0.171,
+    "observed": 0.18,
+    "n": 778
+   },
+   {
+    "mean_pd": 0.532,
+    "observed": 0.558,
+    "n": 782
+   }
+  ],
+  "fairness": [
+   {
+    "attribute": "gender",
+    "approval_rate": {
+     "M": 0.855,
+     "F": 0.82
+    },
+    "parity_ratio": 0.959,
+    "passes_four_fifths": true,
+    "calibration_gap": {
+     "M": -0.0,
+     "F": -0.018
+    },
+    "thin_file_share": {
+     "M": 0.01,
+     "F": 0.043
+    },
+    "note": "SYNTHETIC data. Audit harness only."
+   },
+   {
+    "attribute": "region",
+    "approval_rate": {
+     "rural": 0.844,
+     "urban": 0.831
+    },
+    "parity_ratio": 0.984,
+    "passes_four_fifths": true,
+    "calibration_gap": {
+     "rural": -0.013,
+     "urban": -0.005
+    },
+    "thin_file_share": {
+     "rural": 0.024,
+     "urban": 0.029
+    },
+    "note": "SYNTHETIC data. Audit harness only."
+   }
+  ],
+  "note": "SYNTHETIC population whose defaults are drawn from the same formula the scorecard uses, so it is calibrated by construction. This shows the audit harness works; it says nothing about how the scorecard would perform or how fair it would be on real borrowers."
+ },
+ "latency": {
+  "runs": 50,
+  "llm": false,
+  "median_ms": 3.0,
+  "max_ms": 7.74,
+  "python": "3.14.4",
+  "system": "Linux",
+  "note": "In-process call on the development machine: no HTTP, no network, not a phone. The database is on the disk the results are written to. Varies from run to run."
+ }
+}

@@ -143,6 +143,10 @@ pre { white-space: pre-wrap; font-size: .8rem; margin: 0; }
 .checklist input { width: 1.5rem; height: 1.5rem; flex: none; }
 .steps li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .5rem 0; border-top: 1px solid var(--line); }
 
+.scroll { overflow-x: auto; margin-bottom: .75rem; }
+table { border-collapse: collapse; width: 100%; font-size: .85rem; overflow-wrap: normal; }
+th, td { text-align: left; padding: .3rem .4rem; border-bottom: 1px solid var(--line); }
+
 @media print {
   body { background: #fff; font-size: 12pt; }
   .top, .banner { background: #fff; color: #000; }
