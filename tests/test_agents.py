@@ -13,7 +13,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(1, os.path.dirname(os.path.abspath(__file__)))      # for test_service helpers
 from app import dialog, lyzr
-from app.agents import AgentHub
+from app.agents import MATCHES_FOOTER, AgentHub
 from app.lyzr import LyzrClient, LyzrError
 from app.service import CaseService
 from test_service import ANSWERS, CSV, Base
@@ -140,15 +140,15 @@ class Config(unittest.TestCase):
     def test_user_id_is_never_an_email(self):
         for given, sent in ((None, "udyami-demo"), ("team-7", "team-7"), ("someone@example.com", "udyami-demo")):
             agents, fake = hub(env={**ENV, **({"LYZR_USER_ID": given} if given else {})})
-            agents.explain_cashflow(CASHFLOW, "en")
+            agents.explain_cashflow(CASHFLOW, "en", use_llm=True)
             self.assertEqual(fake.calls[0]["payload"]["user_id"], sent)
 
     def test_each_agent_uses_its_own_id_and_a_fresh_session(self):
         agents, fake = hub()
         for method, facts, name in NARRATORS:
-            out = getattr(agents, method)(facts, "en")
+            out = getattr(agents, method)(facts, "en", use_llm=True)
             self.assertEqual((out["source"], out["agent"], out["reason"]), ("lyzr", name, None))
-        agents.extract("sector", "we weld gates", "en")
+        agents.extract("sector", "we weld gates", "en", use_llm=True)
         self.assertEqual([c["payload"]["agent_id"] for c in fake.calls],
                          ["ag-cashflow", "ag-matcher", "ag-cam", "ag-cafe", "ag-intake"])
         self.assertEqual(len({c["payload"]["session_id"] for c in fake.calls}), 5)
@@ -177,25 +177,25 @@ class Fallbacks(unittest.TestCase):
         for method, facts, _ in NARRATORS:
             if method == "explain_matches":
                 facts = shareable                   # only what the model is shown
-            texts = [getattr(AgentHub(), method)(facts, lang)["text"] for lang in LANGS]
+            texts = [getattr(AgentHub(), method)(facts, lang, use_llm=True)["text"] for lang in LANGS]
             self.assertEqual(len(set(texts)), len(LANGS), method)
             for lang, text in zip(LANGS, texts):
                 with self.subTest(method=method, lang=lang):
                     # the same text, had the model said it, passes the guard
-                    out = getattr(hub(text)[0], method)(facts, lang)
+                    out = getattr(hub(text)[0], method)(facts, lang, use_llm=True)
                     self.assertIsNone(out["reason"], text)
 
     def test_templates_survive_missing_facts(self):
         for method, _, _ in NARRATORS:
             for facts in ({}, [] if method == "explain_matches" else {"dscr": None, "sector": None}):
-                self.assertTrue(getattr(AgentHub(), method)(facts, "hi")["text"])
+                self.assertTrue(getattr(AgentHub(), method)(facts, "hi", use_llm=True)["text"])
 
 
 class Guard(unittest.TestCase):
     def reason(self, text, method="explain_cashflow", facts=CASHFLOW):
-        out = getattr(hub(text)[0], method)(facts, "en")
+        out = getattr(hub(text)[0], method)(facts, "en", use_llm=True)
         if out["reason"]:
-            self.assertEqual(out["text"], getattr(AgentHub(), method)(facts, "en")["text"])
+            self.assertEqual(out["text"], getattr(AgentHub(), method)(facts, "en", use_llm=True)["text"])
         return out["reason"]
 
     def test_grounded_numbers_in_any_script_or_grouping(self):
@@ -233,7 +233,7 @@ class Guard(unittest.TestCase):
 
 class Extract(unittest.TestCase):
     def extract(self, reply, field="sector"):
-        return hub(reply)[0].extract(field, "we weld gates", "en")
+        return hub(reply)[0].extract(field, "we weld gates", "en", use_llm=True)
 
     def test_strict_json_validated_by_the_dialog(self):
         self.assertEqual(self.extract('{"value": "manufacturing"}'),
@@ -253,12 +253,12 @@ class Extract(unittest.TestCase):
     def test_protected_fields_are_never_sent(self):
         agents, fake = hub('{"value": "FEMALE"}')
         for field in ("gender", "category", "age"):
-            self.assertEqual(agents.extract(field, "I am a woman", "en")["reason"], "protected_field")
+            self.assertEqual(agents.extract(field, "I am a woman", "en", use_llm=True)["reason"], "protected_field")
         self.assertEqual(fake.calls, [])
 
     def test_payload_holds_only_the_utterance_and_the_question(self):
         agents, fake = hub('{"value": "service"}')
-        agents.extract("sector", "we repair phones", "kn")
+        agents.extract("sector", "we repair phones", "kn", use_llm=True)
         message = json.loads(fake.calls[0]["payload"]["message"])
         self.assertEqual(message, {"task": "extract", "language": "kn", "field": "sector", "kind": "choice",
                                    "allowed": ["manufacturing", "service", "trading", "agri_allied"],
@@ -270,10 +270,10 @@ class Privacy(unittest.TestCase):
         agents, fake = hub()
         extra = {"gender": "FEMALE", "category": "OBC", "age": 41, "case_id": "c" * 32, "note": "zzfree",
                  "rows": [{"desc": "zzrow"}], "monthly_inflow": {"2026-01": 1}}
-        agents.explain_cashflow({**CASHFLOW, **extra}, "en")
-        agents.summarise_memo({**CASHFLOW, **extra, "schemes": [{**m, **extra} for m in MATCHES]}, "en")
-        matched = agents.explain_matches([{**m, **extra} for m in MATCHES], "en")
-        agents.cafe_guide({**CAFE, **extra}, "en")
+        agents.explain_cashflow({**CASHFLOW, **extra}, "en", use_llm=True)
+        agents.summarise_memo({**CASHFLOW, **extra, "schemes": [{**m, **extra} for m in MATCHES]}, "en", use_llm=True)
+        matched = agents.explain_matches([{**m, **extra} for m in MATCHES], "en", use_llm=True)
+        agents.cafe_guide({**CAFE, **extra}, "en", use_llm=True)
         sent = " ".join(c["payload"]["message"] for c in fake.calls)
         for secret in ("FEMALE", "OBC", '"age"', "gender", "case_id", "zzfree", "zzrow", '"monthly_inflow"', "2026-01", "APP-",
                        "Special", "subsidy", "175", "PMEGP-3", "Stand-Up", "SUI"):
@@ -373,7 +373,7 @@ class Wired(Base):
         self.assertEqual(self.fake.calls, [])
         self.svc.dialog_turn(cid, "no")
         reply = self.svc.dialog_turn(cid, "we weld gates")
-        self.assertEqual(set(reply), {"type", "text", "field", "options"})
+        self.assertEqual(set(reply), {"type", "text", "field", "options", "proposed_by"})
         self.assertEqual((reply["type"], reply["field"]), ("readback", "sector"))
         self.assertIn("Manufacturing", reply["text"])
         self.assertEqual(self.svc.get_case(cid)["answers"], {})
@@ -477,6 +477,190 @@ class Wired(Base):
         self.asked(cid, "ai_processing", "cafe_assist")
         code = self.svc.cafe_ticket(cid)["code"]
         self.code("not_found", self.svc.cafe_open, code, "op1")
+
+
+class Round1Guard(unittest.TestCase):
+    FACTS = {**CASHFLOW, "months": 6}
+
+    def reason(self, text):
+        return hub(text)[0].explain_cashflow(self.FACTS, "en", use_llm=True)["reason"]
+
+    def test_loan_promises(self):
+        for text in ("You'll get the loan.", "You’ll get the loan.", "Your loan is __approved__.", "Approval granted.",
+                     "Your loan has been passed.", "Your loan is accepted by the bank.",
+                     "The loan will definitely be given to you.", "Your loan is **appro**ved.",
+                     "आपका लोन पास हो गया है", "आपको लोन मिल जाएगा", "ನಿಮಗೆ ಸಾಲ ಸಿಗಲಿದೆ",
+                     "உங்களுக்கு கடன் கிடைத்துவிடும்", "మీకు లోన్ వస్తుంది",
+                     "Congratulations, the money is yours.", "Your loan's through.", "Loan pakka milega.",
+                     "आपका लोन पक्का है"):
+            with self.subTest(text):
+                self.assertEqual(self.reason(text), "forbidden_claim")
+
+    def test_money_units_must_follow_a_grounded_number(self):
+        for text in ("₹6 **crore**", "₹6 (lakh)", "₹6 [lakh]", "₹6, crore", "₹6 - crore", '6 "lakh"', "6.crore",
+                     "6 million", "6 billion", "6 hundred", "6mn", "six crore", "पाँच करोड़", "ಐದು ಲಕ್ಷ",
+                     "ஐந்து லட்சம்", "ఐదు లక్షలు", "५ सौ", "a few lakh", "crores of rupees", "fifty rupees",
+                     "रुपये पचास", "₹ six"):
+            with self.subTest(text):
+                self.assertEqual(self.reason(text), "ungrounded_number")
+        for text in ("You asked for ₹5 lakh.", "You asked for 5 **lakh** rupees.", "Amount (5,00,000), 6 months.",
+                     "5lakh requested.", "Only one step is left."):
+            with self.subTest(text):
+                self.assertIsNone(self.reason(text))
+
+    def test_asking_for_secrets(self):
+        for text in ("Share your OTP.", "Tell me the PIN.", "Send your password.", "Type your Aadhaar number.",
+                     "Give the one-time code.", "अपना ओटीपी बताएँ", "अपना आधार नंबर दें", "ನಿಮ್ಮ ಒಟಿಪಿ ಹೇಳಿ",
+                     "ನಿಮ್ಮ ಆಧಾರ್ ಕೊಡಿ", "உங்கள் ஓடிபி சொல்லுங்கள்", "உங்கள் ஆதார் எண்", "మీ పాస్‌వర్డ్ చెప్పండి",
+                     "మీ ఆధార్ ఇవ్వండి"):
+            with self.subTest(text):
+                self.assertEqual(self.reason(text), "asks_for_secret")
+        for text in ("योजना आय के आधार पर देखी गई है।", "ఆదాయం ఆధారంగా చూశాము.", "Keep spinning up your shop."):
+            with self.subTest(text):
+                self.assertIsNone(self.reason(text))
+
+    def test_matches_footer_on_lyzr_success(self):
+        for lang in LANGS:
+            out = hub()[0].explain_matches(MATCHES, lang, use_llm=True)
+            self.assertEqual(out["source"], "lyzr")
+            self.assertTrue(out["text"].endswith(MATCHES_FOOTER[lang]))
+
+    def test_use_llm_must_be_stated(self):
+        agents, fake = hub()
+        for method, facts, _ in NARRATORS:
+            self.assertRaises(TypeError, getattr(agents, method), facts, "en")
+        self.assertRaises(TypeError, agents.extract, "sector", "x", "en")
+        self.assertEqual(fake.calls, [])
+
+
+class Round1Client(unittest.TestCase):
+    def test_extraction_is_short_and_not_retried(self):
+        agents, fake = hub(statuses=[500, 500])
+        agents.extract("sector", "we weld gates", "en", use_llm=True)
+        self.assertEqual([c["timeout"] for c in fake.calls], [8])
+
+    def test_overall_deadline(self):
+        for spent, timeouts in ((12, [20, 18]), (31, [20])):
+            now, seen = [100.0], []
+
+            def slow(url, headers, body, timeout):
+                seen.append(timeout)
+                now[0] += spent
+                return 500, b""
+            with mock.patch.object(lyzr.time, "monotonic", lambda: now[0]):
+                self.assertRaises(LyzrError, LyzrClient(KEY, transport=slow).chat, "a", "s", "m")
+            self.assertEqual(seen, timeouts)
+
+
+class Round1Wired(Base):
+    wire, asked, during_call = Wired.wire, Wired.asked, Wired.during_call
+
+    def asking(self, value='{"value": "manufacturing"}', *scopes):
+        self.wire(value)
+        cid = self.new_case()
+        self.asked(cid, "ai_processing", *scopes)
+        return cid
+
+    def to_field(self, cid, count):
+        for text in ANSWERS[:count]:
+            self.svc.dialog_turn(cid, text)
+            self.svc.dialog_turn(cid, "yes")
+
+    def assert_not_extracted(self, cid, text):
+        before = self.store.get_case(cid)["state"]
+        self.assertEqual(self.svc.dialog_turn(cid, text)["type"], "retry")
+        self.assertEqual(self.fake.calls, [], text)
+        self.assertEqual(self.store.get_case(cid)["state"], before)
+
+    def test_unsure_is_not_overridden(self):
+        cid = self.asking()
+        for text in ("I don't know", "पता नहीं", "gottilla"):
+            self.assert_not_extracted(cid, text)
+
+    def test_pending_value_is_not_overridden(self):
+        cid = self.asking('{"value": "service"}')
+        self.svc.dialog_turn(cid, "trading")
+        self.assert_not_extracted(cid, "hmm maybe")
+
+    def test_rejected_digits_are_not_overridden(self):
+        cid = self.asking('{"value": 500000}')
+        self.to_field(cid, 1)
+        for text in ("5 or 6 lakh", "५ या ६ लाख", "500"):
+            self.assert_not_extracted(cid, text)
+        self.assertEqual(self.svc.dialog_turn(cid, "five lakh please")["type"], "readback")     # no digits: ask
+        cid = self.asking('{"value": 500000}')
+        self.to_field(cid, 4)
+        self.assert_not_extracted(cid, "12 or 13")
+
+    def test_ai_calls_and_proposals_are_audited(self):
+        cid = self.asking()
+        reply = self.svc.dialog_turn(cid, "we weld gates")
+        self.assertEqual(reply["proposed_by"], "ai")
+        self.assertEqual(self.store.get_case(cid)["state"]["pending"]["proposed_by"], "ai")
+        self.svc.dialog_turn(cid, "yes")
+        entries = self.svc.audit_trail(cid)["entries"]
+        self.assertEqual([e["detail"] for e in entries if e["action"] == "AI_CALL"],
+                         [{"agent": "intake", "source": "lyzr", "reason": None}])
+        self.assertEqual([e["detail"].get("proposed_by") for e in entries if e["action"] == "DIALOG_UPDATED"],
+                         ["ai", "ai"])
+        self.svc.dialog_turn(cid, "5 lakh")
+        self.svc.dialog_turn(cid, "yes")
+        later = [e["detail"] for e in self.svc.audit_trail(cid)["entries"] if e["action"] == "DIALOG_UPDATED"][2:]
+        self.assertTrue(all("proposed_by" not in d for d in later))
+
+    def test_every_call_is_audited_and_no_call_is_not(self):
+        self.wire()
+        cid = self.profile_case()
+        self.asked(cid, "upi_statement", "cafe_assist")
+        self.svc.upload_statement(cid, CSV)
+        self.svc.build_review(cid)
+        self.assertNotIn("AI_CALL", self.actions(cid))
+        self.asked(cid, "ai_processing")
+        self.svc.build_review(cid)
+        self.svc.cafe_open(self.svc.cafe_ticket(cid)["code"], "op1")
+        trail = self.svc.audit_trail(cid)
+        self.assertEqual([e["detail"]["agent"] for e in trail["entries"] if e["action"] == "AI_CALL"],
+                         ["cashflow", "matcher", "cam", "cafe"])
+        self.assertTrue(trail["valid"])
+
+    def test_review_stops_calling_after_a_lyzr_error(self):
+        self.wire(statuses=[401])
+        cid = self.profile_case()
+        self.asked(cid, "ai_processing", "upi_statement")
+        self.svc.upload_statement(cid, CSV)
+        review = self.svc.build_review(cid)
+        self.assertEqual(len(self.fake.calls), 1)
+        self.assertEqual([(t["source"], t["reason"]) for t in review["agent_trace"]], [("fallback", "lyzr_error")] * 3)
+        self.assertTrue(all(review["narration"].values()))
+        self.assertEqual(self.actions(cid).count("AI_CALL"), 1)
+
+    def test_matches_only_review_goes_stale(self):
+        for change in (lambda: self.svc.set_answer(cid, "loan_needed", 600_000),
+                       lambda: (self.svc.set_consent(cid, "upi_statement", True), self.svc.upload_statement(cid, CSV))):
+            self.during_call(change)
+            cid = self.profile_case()
+            self.asked(cid, "ai_processing")
+            self.code("conflict", self.svc.build_review, cid)
+            self.assertIn("AI_CALL", self.actions(cid))
+
+    def test_stale_cafe_guide_is_replaced(self):
+        self.during_call(lambda: (self.svc.set_answer(cid, "loan_needed", 600_000), self.svc.dialog_turn(cid, "yes")))
+        cid = self.profile_case()
+        self.asked(cid, "ai_processing", "cafe_assist")
+        view = self.svc.cafe_open(self.svc.cafe_ticket(cid)["code"], "op1")
+        self.assertNotEqual(view["guide"], "All good.")
+        self.assertIn("Business type", view["guide"])
+
+    def test_share_expiry_leaves_a_submitted_application_alone(self):
+        cid, _ = self.reviewed()
+        self.store.consents(cid, self.clock).grant("share_with_lender", "test", ttl_s=60)
+        otp = self.svc.request_otp(cid)["demo_otp"]
+        self.svc.approve(cid, otp, self.svc.build_review(cid)["packet_hash"])
+        self.svc.submit(cid)
+        self.clock.now += 61
+        self.assertEqual(self.status(cid), "SUBMITTED_SIMULATED")
+        self.assertIsNotNone(self.store.get_approval(cid))
+        self.assertNotIn("APPROVAL_VOIDED", self.actions(cid))
 
 
 if __name__ == "__main__":

@@ -32,10 +32,12 @@ An agent with no ID simply uses its template, so they can be set up one at a tim
 - Sent: for intake, the question's field name, its allowed values and the one utterance being read; for the others, a short list of computed facts, scheme verdicts and rule IDs.
 - Never sent: gender, social category, age, case or application ID, transactions, or other free text. The intake agent is not asked about the gender, category or age questions. Stand-Up India results and PMEGP subsidy figures depend on gender or category, so they are not sent either; the app adds those lines itself.
 - The intake utterance is the owner's own words, so it can contain whatever they said while answering that question.
-- Narration is shown only if every number in it and every rule ID appears in the facts sent, it is at most 1200 characters, and it claims no loan outcome. Otherwise the template is used. The check does not catch numbers written as words.
-- An extracted value must pass the dialog engine's validation and is read back for the owner to confirm.
+- Narration is replaced by the template if it is longer than 1200 characters; contains a number or rule ID that is not in the facts sent; uses a lakh, crore or thousand word that does not follow such a number, or says million, billion or hundred; mentions an OTP, PIN, password or Aadhaar; or matches a list of phrases that state or promise a loan outcome.
+- **These checks are a safety net, not a proof.** A deny-list cannot be complete: a promise worded in a way it does not know, particularly in Hindi, Kannada, Tamil or Telugu, will get through. Numbers written as words are caught only beside a money unit or currency. The check does not confirm that a number is attached to the right label, or that the text is in the requested language.
+- An extracted value must pass the dialog engine's validation and is read back for the owner to confirm. The agent is not asked when a read-back is pending, when the owner says they do not know, or when an amount or age answer contains digits the app rejected.
+- Each call is recorded in the case audit trail (agent and outcome, not content), and a value proposed by the agent is marked as such.
 
-Request: `POST https://agent-prod.studio.lyzr.ai/v3/inference/chat/` with header `x-api-key` and body `{"user_id", "agent_id", "session_id", "message"}`. `message` is a JSON string, and every call uses a new session. Timeout 20 s, one retry on a 5xx or network error.
+Request: `POST https://agent-prod.studio.lyzr.ai/v3/inference/chat/` with header `x-api-key` and body `{"user_id", "agent_id", "session_id", "message"}`. `message` is a JSON string, and every call uses a new session. Timeout 20 s, one retry on a 5xx or network error, and no new attempt after 30 s overall. Reading an utterance uses one attempt of 8 s. After one failed call, a review uses templates for the rest.
 
 ## 1. Voice Intake Agent (`LYZR_AGENT_INTAKE`)
 
@@ -117,7 +119,8 @@ language. At most 900 characters. Plain text only.
 You receive {"task":"cafe_guide","language":CODE,"facts":{"sector","requested_amount","document_checklist","steps"}}.
 In the language CODE (en, hi, kn, ta or te), list what to check and the next pending step. e-KYC and portal upload
 are SIMULATED in this prototype: say so. The operator can help but cannot approve or submit; only the owner can.
-Never ask for or record Aadhaar numbers, bank account numbers, passwords or one-time codes.
+Never ask for or record Aadhaar numbers, bank account numbers, passwords, PINs or one-time codes, and do not
+mention them at all: a reply that names them is discarded.
 Use only numbers that appear in "facts", as digits. Do not number your points: use dashes.
 Never state or predict a loan outcome. At most 900 characters. Plain text only.
 ```

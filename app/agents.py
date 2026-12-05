@@ -18,6 +18,8 @@ from .lyzr import DEFAULT_BASE_URL, DEFAULT_USER_ID, LyzrClient, LyzrError
 AGENT_ENV = {"intake": "LYZR_AGENT_INTAKE", "cashflow": "LYZR_AGENT_CASHFLOW", "matcher": "LYZR_AGENT_MATCHER",
              "cam": "LYZR_AGENT_CAM", "cafe": "LYZR_AGENT_CAFE"}
 MAX_CHARS = 1200
+EXTRACT_TIMEOUT_S = 8             # someone is waiting for the next question: one short attempt
+NOT_SENT = ("no_consent", "not_configured", "protected_field")      # reasons that mean no call was made
 
 # ---- what may leave this process
 
@@ -64,21 +66,32 @@ NUMBER = re.compile(r"((?<![\w.])-)?(\d+(?:\.\d+)?|(?<![\w.])\.\d+)(?=\s*([^\s\d
 
 
 def _plain(text: str) -> str:
-    """One spelling for comparison: lower case, ASCII digits and hyphens, no invisible characters."""
+    """One spelling for comparison: lower case, ASCII digits and hyphens, no invisible characters or markdown
+    emphasis, "'ll" written out."""
     out = []
     for c in unicodedata.normalize("NFKC", text).lower():
         kind = unicodedata.category(c)
-        if kind == "Cf":
+        if kind == "Cf" or c in "*_~`":
             continue
         if kind == "Nd":
             c = str(unicodedata.decimal(c))
         elif kind == "Pd" or c == "−":
             c = "-"
         out.append(c)
-    return "".join(out)
+    return re.sub(r"['’]ll\b", " will", "".join(out))
 
 
-# Words that state a loan outcome. Nothing in this product may promise or announce one.
+def _spaced(text: str) -> str:
+    """Punctuation to spaces, keeping decimal points and minus signs: "6 (lakh)" reads as "6 lakh"."""
+    text = "".join(" " if unicodedata.category(c)[0] in "PS" and c not in ".-%₹" else c for c in text)
+    return re.sub(r"\.(?!\d)|-(?!\d)", " ", text)
+
+
+def _any(*words) -> str:
+    return "(?:%s)" % "|".join(re.escape(_plain(w)) for w in words)
+
+
+# Phrases that state or promise a loan outcome. A deny-list: it catches known wordings, not every possible one.
 OUTCOME = re.compile("|".join((
     r"\b(?:approved|guaranteed|sanctioned|disbursed|rejected|declined|assured)\b",
     r"\b(?:will|shall)\s+(?:\w+\s+)?(?:be\s+)?(?:approve|sanction|disburse|reject|grant|decline)",
@@ -86,16 +99,64 @@ OUTCOME = re.compile("|".join((
     r"\bloan\s+(?:is|has been)\s+(?:granted|confirmed)\b",
     r"\b(?:approval|sanction)\b[^.!?]*\b(?:certain|sure|confirmed|ready)\b",
     r"\b(?:bank|lender)\s+(?:has\s+)?(?:approves|sanctions|grants)\b",
-    *(re.escape(_plain(stem)) for stem in (
-        "मंज़ूर", "मंजूर", "स्वीकृत", "अस्वीकार", "लोन मिलेगा", "ऋण मिलेगा",
-        "ಮಂಜೂರ", "ಅನುಮೋದಿಸಲ", "ತಿರಸ್ಕರಿಸಲ", "ಸಾಲ ಸಿಗುತ್ತದೆ",
-        "அங்கீகரிக்கப்பட", "அனுமதிக்கப்பட", "நிராகரிக்கப்பட", "கடன் கிடைக்கும்",
-        "మంజూర", "ఆమోదించబడ", "తిరస్కరించబడ", "రుణం వస్తుంది")))))
+    r"\bapproval\s+(?:is\s+|has\s+been\s+|was\s+)?(?:granted|given|received|done)\b",
+    r"\b(?:loan|application)\b[^.!?]*\b(?:is|are|was|has\s+been|have\s+been|stands|got|gets)\s+(?:\w+\s+)?"
+    r"(?:passed|accepted|granted|confirmed|cleared|released|credited|sanction|approv)",
+    r"\b(?:loan|money|funds?|subsidy)\b[^.!?]*\bwill\s+(?:\w+\s+){0,2}?"
+    r"(?:given|passed|accepted|released|credited|paid|provided|sent|come|reach)",
+    r"\bcongratulations\b|\b(?:loan|money)(?:['’]s)?\s+(?:is\s+)?(?:yours|through|pakka)\b",
+    _any("मंज़ूर", "मंजूर", "स्वीकृत", "अस्वीकार", "मिल जाएगा", "मिल जाएगी",
+         "ಮಂಜೂರ", "ಅನುಮೋದಿಸಲ", "ತಿರಸ್ಕರಿಸಲ",
+         "அங்கீகரிக்கப்பட", "அனுமதிக்கப்பட", "நிராகரிக்கப்பட",
+         "మంజూర", "ఆమోదించబడ", "తిరస్కరించబడ"),
+    # a word for the loan or money, later in the sentence a (colloquial) word for getting or passing it
+    _any("लोन", "ऋण", "कर्ज", "पैस", "सब्सिडी") + r"[^.!?।]*(?:"
+    + _any("पास हो", "पास कर", "मिल जा", "मिल गय", "मिल गई", "मिल गए", "मिल चुक", "मिलेग", "मिलने वाल", "दे दिया", "पक्का") + ")",
+    _any("ಸಾಲ", "ಲೋನ್", "ಸಬ್ಸಿಡಿ", "ಹಣ") + r"[^.!?]*" + _any("ಸಿಗ", "ಸಿಕ್ಕ", "ದೊರೆ", "ದೊರಕ", "ಪಾಸ್"),
+    _any("கடன", "லோன்", "மானியம்", "பணம்") + r"[^.!?]*" + _any("கிடைத்", "கிடைக்க", "கிடைக்கு", "கிடைச்ச", "பாஸ்"),
+    _any("రుణ", "లోన్", "అప్పు", "సబ్సిడీ", "డబ్బు") + r"[^.!?]*"
+    + _any("వస్తు", "వస్తా", "వచ్చే", "వచ్చింది", "లభిస్త", "లభించ", "దొరుకు", "దొరికి", "పాస్"))))
+
+# Narration must never ask for a secret or an identity number, so it may not mention them at all.
+SECRETS = re.compile("|".join((
+    r"\b(?:otp|pin|password|passcode|cvv|aadhaa?r|adhaa?r|one[\s-]*time[\s-]*(?:code|password|pin))s?\b",
+    _any("ओटीपी", "पासवर्ड"), _any("पिन") + r"(?![\u0900-\u097f])",
+    _any("आधार") + r"(?![\u0900-\u097f])(?!\s*(?:%s))" % _any("पर", "पे"),     # "के आधार पर" means "based on"
+    _any("ಒಟಿಪಿ", "ಓಟಿಪಿ", "ಪಾಸ್ವರ್ಡ್", "ಪಿನ್", "ಆಧಾರ್"),
+    _any("ஓடிபி", "ஒடிபி", "பாஸ்வேர்ட்", "கடவுச்சொல்", "பின் எண்", "ஆதார்"),
+    _any("ఓటీపీ", "ఓటిపి", "ఒటిపి", "పాస్వర్డ్", "పిన్", "ఆధార్"))))
+
+TOKEN = re.compile(r"-?(?:\d+(?:\.\d+)?|\.\d+)|[₹%]|[^\s\d₹%]+")
+# units there is no check for: any use is refused
+BIG_UNITS = re.compile(r"(?:million|billion|trillion|hundred)s?$|(?:mn|bn)$|(?:%s)$|%s" % (
+    _any("सौ", "अरब")[3:-1], _any("मिलियन", "बिलियन", "ಮಿಲಿಯನ್", "ನೂರ", "மில்லியன்", "நூற", "మిలియన్", "వంద")))
+CURRENCY = {_plain(w) for w in ("₹ % rs inr rupee rupees percent रु रुपये रुपए रुपया प्रतिशत ರೂಪಾಯಿ ಶೇಕಡಾ "
+                                "ரூபாய் சதவீதம் రూపాయి రూపాయలు శాతం").split()}
+NUMBER_WORDS = {_plain(w) for w in (
+    "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+    "eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety half quarter dozen "
+    "एक दो तीन चार पांच पाँच छह छः सात आठ नौ दस बीस तीस चालीस पचास साठ सत्तर अस्सी नब्बे आधा डेढ़ ढाई "
+    "ಒಂದು ಎರಡು ಮೂರು ನಾಲ್ಕು ಐದು ಆರು ಏಳು ಎಂಟು ಒಂಬತ್ತು ಹತ್ತು ಇಪ್ಪತ್ತು ಐವತ್ತು "
+    "ஒரு ஒன்று இரண்டு மூன்று நான்கு ஐந்து ஆறு ஏழு எட்டு ஒன்பது பத்து இருபது ஐம்பது "
+    "ఒక ఒకటి రెండు మూడు నాలుగు ఐదు ఆరు ఏడు ఎనిమిది తొమ్మిది పది ఇరవై యాభై").split()}
+
+
+def _loose_unit(text: str) -> bool:
+    """A money unit that does not follow a digit, an unsupported unit, or a number word beside a currency."""
+    words = [t if t[-1].isdigit() else t.strip(".-") for t in TOKEN.findall(_spaced(RULE_ID.sub(" ", text)))]
+    for before, word in zip(["", *words], words):
+        if BIG_UNITS.match(word):
+            return True
+        if word not in ("k", "l") and unit_scale(word) != 1 and not before[-1:].isdigit():
+            return True
+        if (word in NUMBER_WORDS and before in CURRENCY) or (word in CURRENCY and before in NUMBER_WORDS):
+            return True
+    return False
 
 
 def _numbers(text: str) -> set:
     """Values of every number in plain text; "5 lakh" counts as 500000."""
-    text = GROUPED.sub(lambda m: m[0].replace(",", ""), RULE_ID.sub(" ", text))
+    text = _spaced(GROUPED.sub(lambda m: m[0].replace(",", ""), RULE_ID.sub(" ", text)))
     return {round((-1 if sign else 1) * float(number) * unit_scale(unit), 6)
             for sign, number, unit in NUMBER.findall(text)}
 
@@ -123,6 +184,8 @@ def _objection(text: str, facts):
     # fractions, superscripts and numerals such as Tamil "ten" would slip past the digit check
     odd_numeral = any(unicodedata.category(c) in ("No", "Nl") for c in text)
     said = _plain(text)
+    if SECRETS.search(said):
+        return "asks_for_secret"
     if OUTCOME.search(said):
         return "forbidden_claim"
     leaves = list(_leaves(facts))
@@ -131,7 +194,7 @@ def _objection(text: str, facts):
         return "unknown_rule"
     allowed = {round(float(v), 6) for v in leaves if type(v) in (int, float)}
     allowed |= {n for v in given for n in _numbers(v)}
-    if odd_numeral or not _numbers(said) <= allowed:
+    if odd_numeral or _loose_unit(said) or not _numbers(said) <= allowed:
         return "ungrounded_number"
     return None
 
@@ -286,7 +349,7 @@ class AgentHub:
         """A key and at least one agent id: some calls can reach Lyzr."""
         return self._client is not None and bool(self._ids)
 
-    def _ask(self, agent, payload, use_llm):
+    def _ask(self, agent, payload, use_llm, **limits):
         """(reply text, None) or (None, reason)."""
         if not use_llm:
             return None, "no_consent"
@@ -294,11 +357,11 @@ class AgentHub:
             return None, "not_configured"
         try:                                                  # a fresh session: nothing carries between cases
             return self._client.chat(self._ids[agent], f"{agent}-{secrets.token_hex(8)}",
-                                     json.dumps(payload, ensure_ascii=False)), None
+                                     json.dumps(payload, ensure_ascii=False), **limits), None
         except LyzrError:
             return None, "lyzr_error"
 
-    def extract(self, field, utterance, lang, use_llm=True) -> dict:
+    def extract(self, field, utterance, lang, *, use_llm) -> dict:
         """The value the utterance gives for `field`, if the dialog engine accepts it. The owner still confirms."""
         def result(value, reason):
             return {"value": value, "source": "fallback" if reason else "lyzr", "agent": "intake", "reason": reason}
@@ -312,7 +375,7 @@ class AgentHub:
         else:
             payload["allowed"] = list(dialog.CHOICES[field]) if kind == "choice" else [True, False]
         payload["utterance"] = utterance
-        reply, reason = self._ask("intake", payload, use_llm)
+        reply, reason = self._ask("intake", payload, use_llm, timeout=EXTRACT_TIMEOUT_S, attempts=1)
         if reason:
             return result(None, reason)
         try:
@@ -337,22 +400,23 @@ class AgentHub:
         return {"text": local if reason else reply.strip(), "source": "fallback" if reason else "lyzr",
                 "agent": agent, "reason": reason}
 
-    def explain_cashflow(self, facts, lang, use_llm=True) -> dict:
+    def explain_cashflow(self, facts, lang, *, use_llm) -> dict:
         local = CASHFLOW_TEXT[lang].format(**_figures(facts, lang))
         return self._narrate("cashflow", "explain_cashflow", _pick(facts, CASHFLOW_KEYS), local, lang, use_llm)
 
-    def explain_matches(self, matches, lang, use_llm=True) -> dict:
+    def explain_matches(self, matches, lang, *, use_llm) -> dict:
         out = self._narrate("matcher", "explain_matches", _shared_schemes(matches), _matches_text(matches, lang),
                             lang, use_llm)
         if out["source"] == "lyzr":                           # add what was deliberately not sent
             withheld = [m for m in matches if m.get("scheme") in PROTECTED_SCHEMES]
-            out["text"] = "\n".join([out["text"], *_match_lines(withheld, lang), *_subsidy_lines(matches, lang)])
+            out["text"] = "\n".join([out["text"], *_match_lines(withheld, lang), *_subsidy_lines(matches, lang),
+                                     MATCHES_FOOTER[lang]])
         return out
 
-    def summarise_memo(self, facts, lang, use_llm=True) -> dict:
+    def summarise_memo(self, facts, lang, *, use_llm) -> dict:
         schemes = [_pick(m, ("scheme", "verdict", "tier")) for m in _shared_schemes(facts.get("schemes", ()))]
         return self._narrate("cam", "summarise_memo", {**_pick(facts, MEMO_KEYS), "schemes": schemes},
                              _memo_text(facts, lang), lang, use_llm)
 
-    def cafe_guide(self, facts, lang, use_llm=True) -> dict:
+    def cafe_guide(self, facts, lang, *, use_llm) -> dict:
         return self._narrate("cafe", "cafe_guide", _cafe_facts(facts), _cafe_text(facts, lang), lang, use_llm)

@@ -19,9 +19,10 @@ from datetime import date
 
 from msme_credit import cam, cashflow, matcher, risk
 from msme_credit.consent import SCOPES, ApprovalGate, ConsentError, packet_hash as hash_packet
+from msme_credit.intake import is_unsure
 
 from . import dialog
-from .agents import AgentHub
+from .agents import NOT_SENT, AgentHub
 
 INTAKE, PROFILE_READY, REVIEWED = "INTAKE", "PROFILE_READY", "REVIEWED"
 APPROVED, SUBMITTED = "APPROVED", "SUBMITTED_SIMULATED"
@@ -37,6 +38,7 @@ CODE_ALPHABET, CODE_LENGTH = "ABCDEFGHJKMNPQRSTUVWXYZ23456789", 8      # no 0/O,
 CAFE_STEPS = ("ekyc", "attest_documents", "portal_upload")
 CHANNEL = "SIMULATED_BANK_PORTAL"
 PROTECTED = ("gender", "category")                                    # kept out of the packet profile
+TRACE = ("agent", "source", "reason")
 
 PURPOSES = {
     "upi_statement": "analyse business cashflow from the uploaded statement",
@@ -144,7 +146,8 @@ class CaseService:
         case = self._find(case_id)
         if case["analysis"] is not None and not self._consents(case_id).active("upi_statement"):
             self._drop_financial(case, "system", "consent_expired")
-        if self.store.get_approval(case_id) and not self._consents(case_id).active("share_with_lender"):
+        if (case["status"] != SUBMITTED and self.store.get_approval(case_id)      # a submitted record is kept
+                and not self._consents(case_id).active("share_with_lender")):
             self._void_approval(case, "system", "consent_expired")
         return case
 
@@ -187,7 +190,10 @@ class CaseService:
         case["state"] = state
         owner = f"owner:{case['case_id']}"
         stored = state["answers"] != before["answers"]
-        self._audit(case["case_id"]).add(owner, "DIALOG_UPDATED", {"field": field, "stored": stored})
+        detail = {"field": field, "stored": stored}
+        if (state["pending"] or (stored and before["pending"]) or {}).get("proposed_by"):
+            detail["proposed_by"] = "ai"                      # proposed, or confirmed by this turn
+        self._audit(case["case_id"]).add(owner, "DIALOG_UPDATED", detail)
         if stored or state["done"] != before["done"]:
             self._invalidate(case, owner, "answers_changed")
         else:
@@ -232,11 +238,19 @@ class CaseService:
         return reply
 
     def _extract(self, case_id, state, text, reply):
-        """Ask the intake agent about an utterance the rules could not read. The value still needs the owner's yes."""
+        """Ask the intake agent about an utterance the rules could not read. The value still needs the owner's yes.
+
+        Deliberate refusals stand: a pending read-back, "I don't know", and digits the rules rejected.
+        """
+        field = dialog.current_field(state)
+        if state["pending"] or is_unsure(text) or (dialog.FIELDS[field] in ("amount", "number")
+                                                   and re.search(r"\d", text)):
+            return reply
         if not self._ai_allowed(case_id):
             return reply
-        field = dialog.current_field(state)
-        value = self.agents.extract(field, text, state["lang"])["value"]
+        out = self.agents.extract(field, text, state["lang"], use_llm=True)
+        self._audit_ai(case_id, out)
+        value = out["value"]
         if value is None:
             return reply
         with self._tx():
@@ -247,11 +261,10 @@ class CaseService:
                 pending = dialog.set_answer(state, field, value)
             except ValueError:
                 return reply
-            if pending == state:
-                return reply
+            pending["pending"]["proposed_by"] = "ai"
             self._apply_state(case, pending, field)
         shown = dialog.prompt(pending)
-        return {"type": "readback", **{k: shown[k] for k in ("text", "field", "options")}}
+        return {"type": "readback", **{k: shown[k] for k in ("text", "field", "options")}, "proposed_by": "ai"}
 
     def set_answer(self, case_id, field, value) -> dict:
         """Tap input: the value becomes pending; the reply is its read-back."""
@@ -315,17 +328,31 @@ class CaseService:
 
     # ---- review, approval, submission
 
-    def _ai_allowed(self, case_id, review=None) -> bool:
-        """Checked just before each agent call. Refuses if the statement-based `review` no longer stands."""
+    def _audit_ai(self, case_id, out):
+        """Record each Lyzr call: which agent and how it went, never what was said."""
+        if out["reason"] in NOT_SENT:
+            return
+        with self._tx():
+            if self.store.get_case(case_id) is not None:      # erased meanwhile: leave only the tombstone
+                self._audit(case_id).add("system", "AI_CALL", {k: out[k] for k in TRACE})
+
+    def _ai_allowed(self, case_id, review=None, state=None) -> bool:
+        """Checked just before each agent call. Refuses if `review`, built from `state`, no longer stands."""
         with self._tx():
             case = self._load(case_id)
-            if review and "packet" in review and case["review"] != review:
-                raise ServiceError("conflict", "the application changed while it was being explained: try again")
+            if review is not None:
+                if "packet" in review:
+                    stale = case["review"] != review
+                else:                                         # matches only: nothing was stored to compare
+                    stale = case["state"] != state or case["analysis"] is not None
+                if stale:
+                    raise ServiceError("conflict", "the application changed while it was being explained: try again")
             return self._consents(case_id).active("ai_processing") is not None
 
     def build_review(self, case_id) -> dict:
         """The deterministic review, plus narration that is neither hashed nor stored."""
-        review, lang = self._review(case_id)
+        review, state = self._review(case_id)
+        lang = state["lang"]
         jobs = [("matches", self.agents.explain_matches, review["matches"])]
         if "packet" in review:
             profile = review["packet"]["profile"]
@@ -334,21 +361,28 @@ class CaseService:
             jobs = [("cashflow", self.agents.explain_cashflow, money), *jobs,
                     ("memo", self.agents.summarise_memo, {**profile, **money, "schemes": review["matches"]})]
         narration, trace = {"cashflow": None, "matches": None, "memo": None}, []
+        failed = False
         for key, narrate, facts in jobs:
-            out = narrate(facts, lang, use_llm=self._ai_allowed(case_id, review))
+            allowed = self._ai_allowed(case_id, review, state)
+            out = narrate(facts, lang, use_llm=allowed and not failed)
+            if allowed and failed:                            # Lyzr already failed: do not keep the owner waiting
+                out["reason"] = "lyzr_error"
+            else:
+                self._audit_ai(case_id, out)
+                failed = out["reason"] == "lyzr_error"
             narration[key] = out["text"]
-            trace.append({k: out[k] for k in ("agent", "source", "reason")})
-        self._ai_allowed(case_id, review)                     # nothing withdrawn during the last call is returned
+            trace.append({k: out[k] for k in TRACE})
+        self._ai_allowed(case_id, review, state)              # nothing withdrawn during the last call is returned
         return {**review, "narration": narration, "agent_trace": trace}
 
     def _review(self, case_id):
-        """(review, language), computed and stored in one transaction."""
+        """(review, dialog state it was built from), computed and stored in one transaction."""
         with self._tx():
             case = self._load(case_id)
             if case["status"] == SUBMITTED:                  # frozen: show what was submitted
                 if case["review"] is None:
                     raise ServiceError("conflict", "the submitted review was deleted with its statement data")
-                return case["review"], case["state"]["lang"]
+                return case["review"], case["state"]
             try:
                 profile = matcher.Profile(**dialog.profile_kwargs(case["state"]))
             except ValueError as e:
@@ -358,7 +392,7 @@ class CaseService:
             shown = [{**m, "claims": [asdict(c) for c in m["claims"]]} for m in matches]
             analysis = case["analysis"]
             if analysis is None:
-                return {"status": "MATCHES_ONLY", "matches": shown, "labels": ["SIMULATED"]}, case["state"]["lang"]
+                return {"status": "MATCHES_ONLY", "matches": shown, "labels": ["SIMULATED"]}, case["state"]
             cover = cashflow.dscr(analysis, profile.loan_needed, RATE_PCT, TENURE_MONTHS)
             rating = risk.score(cover["dscr"], analysis["inflow_cv"], analysis["months"])
             packet = {
@@ -385,7 +419,7 @@ class CaseService:
                 case["review"] = review
                 self.store.save_case(case)
                 self._audit(case_id).add("system", "REVIEW_BUILT", {"packet_hash": digest})
-        return review, case["state"]["lang"]
+        return review, case["state"]
 
     def request_otp(self, case_id) -> dict:
         with self._tx():
@@ -510,11 +544,16 @@ class CaseService:
         with self._tx():
             case = self._ticket_case(code, operator_id)
             self._audit(case["case_id"]).add(f"cafe:{operator_id}", "CAFE_OPENED", {})
-            view, lang = self._cafe_view(case), case["state"]["lang"]
-            allowed = self._consents(case["case_id"]).active("ai_processing") is not None
+            case_id, view, lang = case["case_id"], self._cafe_view(case), case["state"]["lang"]
+            allowed = self._consents(case_id).active("ai_processing") is not None
         guide = self.agents.cafe_guide(view, lang, use_llm=allowed)
+        self._audit_ai(case_id, guide)
         with self._tx():                                      # access may have been withdrawn meanwhile
-            return {**self._cafe_view(self._ticket_case(code, operator_id)), "guide": guide["text"]}
+            case = self._ticket_case(code, operator_id)
+            current = self._cafe_view(case)
+            if current != view:                               # stale: describe what is there now, locally
+                guide = self.agents.cafe_guide(current, case["state"]["lang"], use_llm=False)
+            return {**current, "guide": guide["text"]}
 
     def cafe_step(self, code, operator_id, step) -> dict:
         """Record the next SIMULATED step. Repeating a finished step changes nothing."""

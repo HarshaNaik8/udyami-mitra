@@ -5,6 +5,7 @@ followed, so it cannot be forwarded to another host.
 """
 import http.client
 import json
+import time
 import urllib.error
 import urllib.request
 
@@ -13,6 +14,7 @@ CHAT_PATH = "/v3/inference/chat/"
 DEFAULT_USER_ID = "udyami-demo"
 TIMEOUT_S = 20
 ATTEMPTS = 2                      # one retry, on 5xx or a network error only
+DEADLINE_S = 30                   # for one chat() including its retry
 MAX_RESPONSE_BYTES = 1_000_000
 
 
@@ -44,13 +46,17 @@ class LyzrClient:
         self._key, self._url = api_key, base_url.rstrip("/") + CHAT_PATH
         self._transport, self._user_id = transport or _urllib_transport, user_id
 
-    def chat(self, agent_id, session_id, message) -> str:
+    def chat(self, agent_id, session_id, message, timeout=TIMEOUT_S, attempts=ATTEMPTS) -> str:
         body = json.dumps({"user_id": self._user_id, "agent_id": agent_id, "session_id": session_id,
                            "message": message}).encode()
         headers = {"x-api-key": self._key, "Content-Type": "application/json"}
-        for _ in range(ATTEMPTS):
+        deadline, failure = time.monotonic() + DEADLINE_S, "deadline passed"
+        for _ in range(attempts):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
             try:
-                status, raw = self._transport(self._url, headers, body, TIMEOUT_S)
+                status, raw = self._transport(self._url, headers, body, min(timeout, remaining))
             except (OSError, http.client.HTTPException):
                 failure = "network error"
                 continue
