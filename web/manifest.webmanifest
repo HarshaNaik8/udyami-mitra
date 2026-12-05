@@ -1,0 +1,9 @@
+{
+  "name": "Udyami: loan help for your business",
+  "short_name": "Udyami",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f4ef",
+  "theme_color": "#0b5d4b",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

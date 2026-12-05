@@ -1,0 +1,52 @@
+// Browser speech in and out. Both are optional: every flow also works by tapping and typing.
+(function (root) {
+  "use strict";
+  const Recognition = root.SpeechRecognition || root.webkitSpeechRecognition;
+  const synth = root.speechSynthesis;
+  let active = null;
+
+  // Resolves with the best transcript; rejects if nothing was heard.
+  function listen(locale) {
+    stop();
+    return new Promise((resolve, reject) => {
+      const recognition = new Recognition();
+      let heard = "";
+      recognition.lang = locale;
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      recognition.onresult = (event) => { heard = event.results[0][0].transcript.trim(); };
+      recognition.onerror = () => {};                       // onend always follows
+      recognition.onend = () => { active = null; if (heard) resolve(heard); else reject(new Error("nothing heard")); };
+      active = recognition;
+      recognition.start();
+    });
+  }
+
+  function stop() {
+    if (active) { active.abort(); active = null; }
+    if (synth) synth.cancel();
+  }
+
+  function voiceFor(locale) {
+    const prefix = locale.slice(0, 2);
+    return synth.getVoices().find((v) => v.lang.replace("_", "-").startsWith(prefix));
+  }
+
+  // False only when we know the device cannot speak this language.
+  function canSpeak(locale) {
+    return Boolean(synth) && (synth.getVoices().length === 0 || Boolean(voiceFor(locale)));
+  }
+
+  function speak(text, locale) {
+    if (!synth) return;
+    synth.cancel();
+    const utterance = new root.SpeechSynthesisUtterance(text);
+    utterance.lang = locale;
+    const voice = voiceFor(locale);
+    if (voice) utterance.voice = voice;
+    utterance.rate = 0.9;
+    synth.speak(utterance);
+  }
+
+  root.Voice = { canListen: Boolean(Recognition), canSpeak: canSpeak, listen: listen, speak: speak, stop: stop };
+})(this);

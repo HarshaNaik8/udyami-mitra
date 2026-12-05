@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b5d4b">
+  <title>JanAI Cafe operator</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="cafe">
+  <header class="top">
+    <img src="icon.svg" alt="" width="36" height="36">
+    <div>
+      <h1 id="title">JanAI Cafe operator</h1>
+    </div>
+    <div class="lang-pick no-print">
+      <label id="lang-label" for="lang">Language</label>
+      <select id="lang"></select>
+    </div>
+  </header>
+  <div class="banner" role="note">
+    <p id="banner-text">You can assist, you cannot approve</p>
+    <p><span class="tag sim">SIMULATED</span></p>
+  </div>
+  <main id="main"></main>
+  <p id="sim-note" class="small center"></p>
+  <noscript><p>This screen needs JavaScript.</p></noscript>
+  <script src="i18n.js"></script>
+  <script src="ui.js"></script>
+  <script src="cafe.js"></script>
+</body>
+</html>

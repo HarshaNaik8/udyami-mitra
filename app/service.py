@@ -105,6 +105,12 @@ def _check_statement(text):
         bad("statement has no transactions")
 
 
+def _labelled(state, reply) -> dict:
+    """Mark `reply` while the value waiting for the owner's yes is an AI proposal, so it stays labelled after a
+    retry or a reload."""
+    return {**reply, "proposed_by": "ai"} if (state["pending"] or {}).get("proposed_by") else reply
+
+
 class CaseService:
     def __init__(self, store, clock=time.time, demo_mode=True, agents=None):
         self.store, self.clock, self.demo_mode = store, clock, demo_mode
@@ -234,8 +240,8 @@ class CaseService:
             state, reply = dialog.turn(case["state"], text)
             self._apply_state(case, state, field)
         if reply["type"] == "retry":
-            return self._extract(case_id, case["state"], text, reply)
-        return reply
+            return _labelled(state, self._extract(case_id, case["state"], text, reply))
+        return _labelled(state, reply)
 
     def _extract(self, case_id, state, text, reply):
         """Ask the intake agent about an utterance the rules could not read. The value still needs the owner's yes.
@@ -285,7 +291,7 @@ class CaseService:
             return {"case_id": case_id, "status": case["status"], "lang": case["state"]["lang"],
                     "answers": case["state"]["answers"],
                     "consents": {s: consents.active(s) is not None for s in sorted(SCOPES)},
-                    "prompt": dialog.prompt(case["state"]), "has_statement": case["analysis"] is not None}
+                    "prompt": _labelled(case["state"], dialog.prompt(case["state"])), "has_statement": case["analysis"] is not None}
 
     # ---- consent and statement
 
@@ -560,7 +566,7 @@ class CaseService:
             current = self._cafe_view(case)
             if current != view:                               # stale: describe what is there now, locally
                 guide = self.agents.cafe_guide(current, case["state"]["lang"], use_llm=False)
-            return {**current, "guide": guide["text"]}
+            return {**current, "guide": guide["text"], "guide_source": guide["source"]}
 
     def cafe_step(self, code, operator_id, step) -> dict:
         """Record the next SIMULATED step. Repeating a finished step changes nothing."""

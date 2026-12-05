@@ -620,6 +620,15 @@ class Round1Wired(Base):
         self.to_field(cid, 4)
         self.assert_not_extracted(cid, "12 or 13")
 
+    def test_ai_proposal_stays_labelled_until_confirmed(self):
+        cid = self.asking()
+        self.svc.dialog_turn(cid, "we weld gates")
+        self.assertEqual(self.svc.get_case(cid)["prompt"]["proposed_by"], "ai")         # after a reload
+        retry = self.svc.dialog_turn(cid, "hmm maybe")
+        self.assertEqual((retry["type"], retry["proposed_by"]), ("retry", "ai"))
+        self.assertNotIn("proposed_by", self.svc.dialog_turn(cid, "yes"))
+        self.assertNotIn("proposed_by", self.svc.get_case(cid)["prompt"])
+
     def test_ai_calls_and_proposals_are_audited(self):
         cid = self.asking()
         reply = self.svc.dialog_turn(cid, "we weld gates")
