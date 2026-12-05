@@ -180,7 +180,7 @@ class CaseService:
             return
         case["analysis"] = None
         self._invalidate(case, actor, reason)
-        self.store.delete_idempotency(case["case_id"])       # stored replies may repeat the analysis
+        self.store.delete_financial_idempotency(case["case_id"])
         self._audit(case["case_id"]).add(actor, "STATEMENT_DATA_DELETED", {"reason": reason})
 
     def _apply_state(self, case, state, field):

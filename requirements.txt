@@ -1,0 +1,2 @@
+# Optional: renders the Cafe ticket as a QR code. Everything else is the Python standard library.
+segno

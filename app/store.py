@@ -1,7 +1,7 @@
 """SQLite persistence: one connection, one lock, parameterised SQL only.
 
 Holds dialog state, the derived cashflow analysis (never the statement itself), consents, a hash-chained audit log
-per case, hashed OTPs and café codes, approvals and idempotency keys.
+per case, hashed OTPs, café codes and bearer tokens, approvals and idempotency keys.
 """
 import hashlib
 import json
@@ -30,11 +30,14 @@ CREATE TABLE IF NOT EXISTS tickets (code_hash TEXT PRIMARY KEY, case_id TEXT NOT
 CREATE TABLE IF NOT EXISTS idempotency (scope TEXT NOT NULL, key TEXT NOT NULL, case_id TEXT NOT NULL,
     body_hash TEXT NOT NULL, status INTEGER NOT NULL, response TEXT NOT NULL, created REAL NOT NULL,
     PRIMARY KEY (scope, key));
+CREATE TABLE IF NOT EXISTS tokens (token_hash TEXT PRIMARY KEY, role TEXT NOT NULL, case_id TEXT NOT NULL,
+    operator_id TEXT NOT NULL, expires REAL);
 """
 
 # Everything that erasing a case removes. Add any new per-case table here.
 ERASE = tuple(f"DELETE FROM {t} WHERE case_id = ?"
-              for t in ("cases", "consents", "audit", "otps", "otp_events", "approvals", "tickets", "idempotency"))
+              for t in ("cases", "consents", "audit", "otps", "otp_events", "approvals", "tickets", "idempotency",
+                        "tokens"))
 
 JSON_COLUMNS = ("state", "analysis", "review", "submission")
 
@@ -181,6 +184,18 @@ class Store:
     def delete_tickets(self, case_id):
         self._all("DELETE FROM tickets WHERE case_id = ?", case_id)
 
+    # ---- bearer tokens (for the HTTP layer): only hashes are kept
+
+    def put_token(self, token_hash, role, case_id="", operator_id="", expires=None):
+        """An owner token belongs to one case; an operator token has no case but expires."""
+        self._all("INSERT INTO tokens VALUES (?, ?, ?, ?, ?)", token_hash, role, case_id, operator_id, expires)
+
+    def get_token(self, token_hash):
+        return self._one("SELECT * FROM tokens WHERE token_hash = ?", token_hash)
+
+    def delete_expired_tokens(self, now):
+        self._all("DELETE FROM tokens WHERE expires <= ?", now)
+
     # ---- idempotency keys (for the HTTP layer)
 
     def idem_get(self, scope, key):
@@ -193,8 +208,10 @@ class Store:
         self._all("INSERT OR REPLACE INTO idempotency VALUES (?, ?, ?, ?, ?, ?, ?)",
                   scope, key, case_id, body_hash, status, _dump(response), now)
 
-    def delete_idempotency(self, case_id):
-        self._all("DELETE FROM idempotency WHERE case_id = ?", case_id)
+    def delete_financial_idempotency(self, case_id):
+        """Stored replies that repeat the analysis. Others stay, so a late retry cannot, say, re-grant a consent."""
+        self._all("DELETE FROM idempotency WHERE case_id = ? AND (scope LIKE '%/statement' OR scope LIKE '%/review')",
+                  case_id)
 
 
 class StoreConsents:

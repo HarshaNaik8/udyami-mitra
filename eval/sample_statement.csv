@@ -1,0 +1,124 @@
+date,description,amount,type
+2025-12-03,UPI sales collection,22100,CR
+2025-12-05,UPI supplier payment raw material,68700,DR
+2025-12-07,shop rent,12000,DR
+2025-12-08,UPI sales collection,19900,CR
+2025-12-10,electricity bill,2440,DR
+2025-12-13,UPI sales collection,23000,CR
+2025-12-18,UPI sales collection,26300,CR
+2025-12-23,UPI sales collection,18600,CR
+2025-12-27,UPI sales collection,18900,CR
+2025-12-28,wages paid,24000,DR
+2026-01-03,UPI sales collection,22600,CR
+2026-01-05,UPI supplier payment raw material,57200,DR
+2026-01-07,shop rent,12000,DR
+2026-01-08,UPI sales collection,25400,CR
+2026-01-10,electricity bill,3310,DR
+2026-01-13,UPI sales collection,18700,CR
+2026-01-18,UPI sales collection,24400,CR
+2026-01-23,UPI sales collection,20700,CR
+2026-01-27,UPI sales collection,18400,CR
+2026-01-28,wages paid,24000,DR
+2026-02-03,UPI sales collection,23300,CR
+2026-02-05,UPI supplier payment raw material,56500,DR
+2026-02-07,shop rent,12000,DR
+2026-02-08,UPI sales collection,18800,CR
+2026-02-10,electricity bill,3640,DR
+2026-02-13,UPI sales collection,21000,CR
+2026-02-18,UPI sales collection,19100,CR
+2026-02-23,UPI sales collection,25000,CR
+2026-02-27,UPI sales collection,23400,CR
+2026-02-28,wages paid,24000,DR
+2026-03-03,UPI sales collection,19500,CR
+2026-03-05,UPI supplier payment raw material,69700,DR
+2026-03-07,shop rent,12000,DR
+2026-03-08,UPI sales collection,20800,CR
+2026-03-10,electricity bill,3690,DR
+2026-03-11,loan disbursal,100000,CR
+2026-03-13,UPI sales collection,26000,CR
+2026-03-18,UPI sales collection,26000,CR
+2026-03-23,UPI sales collection,25400,CR
+2026-03-27,UPI sales collection,18700,CR
+2026-03-28,wages paid,24000,DR
+2026-04-03,UPI sales collection,23000,CR
+2026-04-05,UPI supplier payment raw material,62400,DR
+2026-04-07,shop rent,12000,DR
+2026-04-08,UPI sales collection,18600,CR
+2026-04-10,electricity bill,3270,DR
+2026-04-13,UPI sales collection,20800,CR
+2026-04-18,UPI sales collection,18500,CR
+2026-04-23,UPI sales collection,25100,CR
+2026-04-27,UPI sales collection,19700,CR
+2026-04-28,wages paid,24000,DR
+2026-05-03,UPI sales collection,19800,CR
+2026-05-05,UPI supplier payment raw material,59600,DR
+2026-05-07,shop rent,12000,DR
+2026-05-08,UPI sales collection,24900,CR
+2026-05-10,electricity bill,2460,DR
+2026-05-13,UPI sales collection,19500,CR
+2026-05-18,UPI sales collection,25300,CR
+2026-05-23,UPI sales collection,21900,CR
+2026-05-27,UPI sales collection,25100,CR
+2026-05-28,wages paid,24000,DR
+2026-06-03,UPI sales collection,25400,CR
+2026-06-05,UPI supplier payment raw material,69000,DR
+2026-06-07,shop rent,12000,DR
+2026-06-08,UPI sales collection,25300,CR
+2026-06-10,electricity bill,2360,DR
+2026-06-13,UPI sales collection,26100,CR
+2026-06-18,UPI sales collection,20400,CR
+2026-06-19,refund from supplier,4500,CR
+2026-06-23,UPI sales collection,22700,CR
+2026-06-27,UPI sales collection,19200,CR
+2026-06-28,wages paid,24000,DR
+2026-07-03,UPI sales collection,25200,CR
+2026-07-05,UPI supplier payment raw material,68600,DR
+2026-07-07,shop rent,12000,DR
+2026-07-08,UPI sales collection,18700,CR
+2026-07-10,electricity bill,3290,DR
+2026-07-13,UPI sales collection,25900,CR
+2026-07-18,UPI sales collection,20600,CR
+2026-07-23,UPI sales collection,24300,CR
+2026-07-27,UPI sales collection,26700,CR
+2026-07-28,wages paid,24000,DR
+2026-08-03,UPI sales collection,27900,CR
+2026-08-05,UPI supplier payment raw material,62600,DR
+2026-08-07,shop rent,12000,DR
+2026-08-08,UPI sales collection,22000,CR
+2026-08-10,electricity bill,2830,DR
+2026-08-13,UPI sales collection,23900,CR
+2026-08-18,UPI sales collection,25400,CR
+2026-08-23,UPI sales collection,23800,CR
+2026-08-27,UPI sales collection,22600,CR
+2026-08-28,wages paid,24000,DR
+2026-09-02,own account transfer,25000,CR
+2026-09-03,UPI sales collection,20300,CR
+2026-09-05,UPI supplier payment raw material,62600,DR
+2026-09-07,shop rent,12000,DR
+2026-09-08,UPI sales collection,26900,CR
+2026-09-10,electricity bill,3540,DR
+2026-09-13,UPI sales collection,27900,CR
+2026-09-18,UPI sales collection,21100,CR
+2026-09-23,UPI sales collection,19000,CR
+2026-09-27,UPI sales collection,25300,CR
+2026-09-28,wages paid,24000,DR
+2026-10-03,UPI sales collection,24300,CR
+2026-10-05,UPI supplier payment raw material,56800,DR
+2026-10-07,shop rent,12000,DR
+2026-10-08,UPI sales collection,22300,CR
+2026-10-10,electricity bill,2500,DR
+2026-10-13,UPI sales collection,27300,CR
+2026-10-18,UPI sales collection,23700,CR
+2026-10-23,UPI sales collection,21600,CR
+2026-10-27,UPI sales collection,25700,CR
+2026-10-28,wages paid,24000,DR
+2026-11-03,UPI sales collection,24500,CR
+2026-11-05,UPI supplier payment raw material,67500,DR
+2026-11-07,shop rent,12000,DR
+2026-11-08,UPI sales collection,23300,CR
+2026-11-10,electricity bill,3270,DR
+2026-11-13,UPI sales collection,20100,CR
+2026-11-18,UPI sales collection,27600,CR
+2026-11-23,UPI sales collection,22300,CR
+2026-11-27,UPI sales collection,19900,CR
+2026-11-28,wages paid,24000,DR
