@@ -1,7 +1,7 @@
 """Granular consent + approval bound to an exact packet hash + hash-chained audit log."""
 import hashlib, json, time
 
-SCOPES = {"upi_statement", "identity_docs", "business_profile", "share_with_lender", "cafe_assist"}
+SCOPES = {"upi_statement", "identity_docs", "business_profile", "share_with_lender", "cafe_assist", "ai_processing"}
 
 
 class ConsentError(PermissionError): pass

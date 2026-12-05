@@ -1,0 +1,455 @@
+"""Case service: the only way the outer layers touch a case.
+
+Numbers, eligibility and scores come from msme_credit. Financial data is used only while consented, only the owner
+approves, approval is bound to the exact packet hash, and bank / SMS / café integrations are SIMULATED.
+"""
+import base64
+import csv
+import hashlib
+import hmac
+import io
+import json
+import re
+import secrets
+import time
+from contextlib import contextmanager
+from dataclasses import asdict
+from datetime import date
+
+from msme_credit import cam, cashflow, matcher, risk
+from msme_credit.consent import SCOPES, ApprovalGate, ConsentError, packet_hash as hash_packet
+
+from . import dialog
+
+INTAKE, PROFILE_READY, REVIEWED = "INTAKE", "PROFILE_READY", "REVIEWED"
+APPROVED, SUBMITTED = "APPROVED", "SUBMITTED_SIMULATED"
+
+RATE_PCT, TENURE_MONTHS = 18.0, 36
+MAX_ROWS, MAX_AMOUNT, MAX_TEXT = 20_000, 1e12, 2_000
+COLUMNS = ("date", "description", "amount", "type")
+CONSENT_TTL_S = 24 * 3600
+OTP_TTL_S, OTP_ATTEMPTS = 300, 5
+TICKET_TTL_S = 24 * 3600
+CODE_ALPHABET, CODE_LENGTH = "ABCDEFGHJKMNPQRSTUVWXYZ23456789", 8      # no 0/O, 1/I/L
+CAFE_STEPS = ("ekyc", "attest_documents", "portal_upload")
+CHANNEL = "SIMULATED_BANK_PORTAL"
+PROTECTED = ("gender", "category")                                    # kept out of the packet profile
+
+PURPOSES = {
+    "upi_statement": "analyse business cashflow from the uploaded statement",
+    "identity_docs": "check identity documents",
+    "business_profile": "use the business profile to match schemes",
+    "share_with_lender": "send the approved application to the lender",
+    "cafe_assist": "let a JanAI Cafe operator assist with the application",
+    "ai_processing": "use AI agents to understand answers and explain results",
+}
+
+
+class ServiceError(Exception):
+    """`code`: not_found | forbidden | bad_request | conflict | consent_required."""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()   # any str from JSON
+
+
+def _check_statement(text):
+    """Reject anything parse_statement would crash on or silently misread. Messages never quote file contents."""
+    def bad(why):
+        raise ServiceError("bad_request", why)
+
+    if not isinstance(text, str):
+        bad("statement must be CSV text")
+    reader = csv.reader(io.StringIO(text), strict=True)
+    try:
+        header = next(reader, [])
+        if not set(COLUMNS) <= set(header):
+            bad("statement needs the columns date, description, amount, type")
+        count = 0
+        for values in reader:
+            if not values:
+                continue
+            count += 1
+            if count > MAX_ROWS:
+                bad(f"statement has more than {MAX_ROWS} rows")
+            if len(values) != len(header):
+                bad(f"row {count}: wrong number of fields")
+            row = dict(zip(header, values))
+            day = row["date"].strip()
+            try:
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day, re.ASCII):
+                    raise ValueError
+                date.fromisoformat(day)
+            except ValueError:
+                bad(f"row {count}: date must be a real YYYY-MM-DD date")
+            try:
+                amount = float(row["amount"])
+            except ValueError:
+                amount = None
+            if amount is None or not 0 <= amount <= MAX_AMOUNT:        # also rejects nan and inf
+                bad(f"row {count}: amount must be a non-negative number")
+            if row["type"].strip().upper() not in ("CR", "DR"):
+                bad(f"row {count}: type must be CR or DR")
+    except csv.Error:
+        bad("statement is not valid CSV")
+    if not count:
+        bad("statement has no transactions")
+
+
+class CaseService:
+    def __init__(self, store, clock=time.time, demo_mode=True):
+        self.store, self.clock, self.demo_mode = store, clock, demo_mode
+
+    # ---- helpers (call inside self._tx())
+
+    @contextmanager
+    def _tx(self):
+        with self.store.transaction(commit_on=(ServiceError,)):
+            yield
+
+    def _audit(self, case_id):
+        return self.store.audit(case_id, self.clock)
+
+    def _consents(self, case_id):
+        return self.store.consents(case_id, self.clock)
+
+    def _require(self, case_id, scope):
+        try:
+            self._consents(case_id).require(scope)
+        except ConsentError as e:
+            raise ServiceError("consent_required", str(e)) from None
+
+    def _find(self, case_id):
+        case = self.store.get_case(case_id) if isinstance(case_id, str) else None
+        if case is None:
+            raise ServiceError("not_found", "no such case")
+        return case
+
+    def _load(self, case_id):
+        """The case, with financial data dropped first if its consent has lapsed."""
+        case = self._find(case_id)
+        if case["analysis"] is not None and not self._consents(case_id).active("upi_statement"):
+            self._drop_financial(case, "system", "consent_expired")
+        return case
+
+    def _mutable(self, case):
+        if case["status"] == SUBMITTED:
+            raise ServiceError("conflict", "the application is already submitted")
+
+    def _invalidate(self, case, actor, reason):
+        """Something the review was built from changed: the review, OTP and approval no longer stand."""
+        case_id = case["case_id"]
+        approved = self.store.get_approval(case_id)
+        self.store.delete_approval(case_id)
+        self.store.delete_otp(case_id)
+        case["review"] = None
+        if case["status"] != SUBMITTED:
+            case["status"] = PROFILE_READY if case["state"]["done"] else INTAKE
+            if approved:
+                self._audit(case_id).add(actor, "APPROVAL_VOIDED", {"reason": reason})
+        self.store.save_case(case)
+
+    def _drop_financial(self, case, actor, reason):
+        if case["analysis"] is None and case["review"] is None:
+            return
+        case["analysis"] = None
+        self._invalidate(case, actor, reason)
+        self.store.delete_idempotency(case["case_id"])       # stored replies may repeat the analysis
+        self._audit(case["case_id"]).add(actor, "STATEMENT_DATA_DELETED", {"reason": reason})
+
+    def _apply_state(self, case, state, field):
+        before = case["state"]
+        if state == before:
+            return
+        case["state"] = state
+        owner = f"owner:{case['case_id']}"
+        stored = state["answers"] != before["answers"]
+        self._audit(case["case_id"]).add(owner, "DIALOG_UPDATED", {"field": field, "stored": stored})
+        if stored or state["done"] != before["done"]:
+            self._invalidate(case, owner, "answers_changed")
+        else:
+            self.store.save_case(case)
+
+    # ---- intake
+
+    def create_case(self, lang) -> dict:
+        try:
+            state = dialog.new_state(lang)
+        except ValueError as e:
+            raise ServiceError("bad_request", str(e)) from None
+        case_id = secrets.token_hex(16)
+        with self._tx():
+            self.store.insert_case(case_id, "APP-" + secrets.token_hex(4).upper(), state, INTAKE)
+            self._audit(case_id).add(f"owner:{case_id}", "CASE_CREATED", {"lang": lang})
+        return {"case_id": case_id, "prompt": dialog.prompt(state)}
+
+    def dialog_turn(self, case_id, text) -> dict:
+        if not isinstance(text, str) or len(text) > MAX_TEXT:
+            raise ServiceError("bad_request", f"text must be a string of at most {MAX_TEXT} characters")
+        with self._tx():
+            case = self._load(case_id)
+            self._mutable(case)
+            field = dialog.current_field(case["state"])
+            state, reply = dialog.turn(case["state"], text)
+            self._apply_state(case, state, field)
+        return reply
+
+    def set_answer(self, case_id, field, value) -> dict:
+        """Tap input: the value becomes pending; the reply is its read-back."""
+        with self._tx():
+            case = self._load(case_id)
+            self._mutable(case)
+            try:
+                state = dialog.set_answer(case["state"], field, value)
+            except ValueError as e:
+                raise ServiceError("bad_request", str(e)) from None
+            self._apply_state(case, state, field)
+        return {"type": "readback", **dialog.prompt(state)}
+
+    def get_case(self, case_id) -> dict:
+        with self._tx():
+            case = self._load(case_id)
+            consents = self._consents(case_id)
+            return {"case_id": case_id, "status": case["status"], "lang": case["state"]["lang"],
+                    "answers": case["state"]["answers"],
+                    "consents": {s: consents.active(s) is not None for s in sorted(SCOPES)},
+                    "prompt": dialog.prompt(case["state"]), "has_statement": case["analysis"] is not None}
+
+    # ---- consent and statement
+
+    def set_consent(self, case_id, scope, granted: bool) -> dict:
+        if not isinstance(scope, str) or scope not in SCOPES or not isinstance(granted, bool):
+            raise ServiceError("bad_request", "unknown consent scope, or 'granted' is not true/false")
+        with self._tx():
+            case = self._load(case_id)
+            consents = self._consents(case_id)
+            if granted:
+                consents.grant(scope, PURPOSES[scope], ttl_s=CONSENT_TTL_S)
+            else:
+                consents.revoke(scope)
+                if scope == "upi_statement":
+                    self._drop_financial(case, f"owner:{case_id}", "consent_revoked")
+                elif scope == "cafe_assist":
+                    self.store.delete_tickets(case_id)
+        return self.get_case(case_id)
+
+    def upload_statement(self, case_id, csv_text, margin_pct=25) -> dict:
+        """Parse in memory and keep only the derived analysis."""
+        with self._tx():
+            case = self._load(case_id)
+            self._mutable(case)
+            self._require(case_id, "upi_statement")
+            if type(margin_pct) is not int or not 1 <= margin_pct <= 90:
+                raise ServiceError("bad_request", "margin_pct must be a whole number from 1 to 90")
+            if isinstance(csv_text, str):
+                csv_text = csv_text.removeprefix("﻿")
+            _check_statement(csv_text)
+            rows = cashflow.parse_statement(csv_text, self._consents(case_id))
+            analysis = cashflow.analyse(rows, margin_pct=margin_pct)
+            case["analysis"] = analysis
+            self._invalidate(case, f"owner:{case_id}", "statement_changed")
+            self._audit(case_id).add(f"owner:{case_id}", "STATEMENT_ANALYSED",
+                                     {"months": analysis["months"], "margin_pct": margin_pct})
+        return analysis
+
+    # ---- review, approval, submission
+
+    def build_review(self, case_id) -> dict:
+        with self._tx():
+            case = self._load(case_id)
+            if case["status"] == SUBMITTED:                  # frozen: show what was submitted
+                if case["review"] is None:
+                    raise ServiceError("conflict", "the submitted review was deleted with its statement data")
+                return case["review"]
+            try:
+                profile = matcher.Profile(**dialog.profile_kwargs(case["state"]))
+            except ValueError as e:
+                raise ServiceError("conflict", str(e)) from None
+            matches = matcher.match(profile)
+            matcher.assert_all_cited(matches)
+            shown = [{**m, "claims": [asdict(c) for c in m["claims"]]} for m in matches]
+            analysis = case["analysis"]
+            if analysis is None:
+                return {"status": "MATCHES_ONLY", "matches": shown, "labels": ["SIMULATED"]}
+            cover = cashflow.dscr(analysis, profile.loan_needed, RATE_PCT, TENURE_MONTHS)
+            rating = risk.score(cover["dscr"], analysis["inflow_cv"], analysis["months"])
+            packet = {
+                "application_id": case["app_id"],
+                "profile": {k: v for k, v in asdict(profile).items() if k not in PROTECTED},
+                "analysis": {k: v for k, v in analysis.items() if k != "monthly_inflow"},
+                "dscr": cover,
+                "terms": {"annual_rate_pct": RATE_PCT, "tenure_months": TENURE_MONTHS},
+                "risk": rating["band"],
+                "schemes": [{"scheme": m["scheme"], "verdict": m["verdict"]} for m in matches],
+                "mode": "SIMULATED",
+            }
+            digest = hash_packet(packet)
+            review = {"status": "READY_FOR_OWNER_REVIEW", "matches": shown, "analysis": analysis, "dscr": cover,
+                      "risk": rating, "memo": cam.build_cam(profile, analysis, cover, rating, matches),
+                      "packet": packet, "packet_hash": digest, "labels": ["SIMULATED"]}
+            review = json.loads(json.dumps(review))
+            if review != case["review"]:
+                approved = self.store.get_approval(case_id)
+                if approved != digest:
+                    if approved:
+                        self._invalidate(case, "system", "packet_changed")
+                    case["status"] = REVIEWED
+                case["review"] = review
+                self.store.save_case(case)
+                self._audit(case_id).add("system", "REVIEW_BUILT", {"packet_hash": digest})
+        return review
+
+    def request_otp(self, case_id) -> dict:
+        with self._tx():
+            case = self._load(case_id)
+            self._mutable(case)
+            if case["review"] is None:
+                raise ServiceError("conflict", "build a review with a statement first")
+            otp, salt = f"{secrets.randbelow(10 ** 6):06d}", secrets.token_hex(16)
+            self.store.put_otp(case_id, salt, _sha(salt + otp), self.clock() + OTP_TTL_S)
+            self._audit(case_id).add("system", "OTP_ISSUED", {"channel": "SIMULATED_SMS"})
+        response = {"channel": "SIMULATED_SMS", "expires_in": OTP_TTL_S}
+        if self.demo_mode:
+            response["demo_otp"] = otp
+        return response
+
+    def _check_otp(self, case_id, otp):
+        row = self.store.get_otp(case_id)
+        if row is None:
+            why = "no code is active: request a new one"
+        elif self.clock() >= row["expires"]:
+            why = "the code has expired"
+        elif row["attempts"] >= OTP_ATTEMPTS:
+            why = "too many attempts: request a new code"
+        elif not hmac.compare_digest(_sha(row["salt"] + otp), row["otp_hash"]):
+            self.store.count_otp_attempt(case_id)
+            why = "wrong code"
+        else:
+            self.store.delete_otp(case_id)                    # single use
+            return
+        self._audit(case_id).add("system", "OTP_REJECTED", {"reason": why})
+        raise ServiceError("forbidden", why)
+
+    def approve(self, case_id, otp, packet_hash) -> dict:
+        if not isinstance(otp, str) or not isinstance(packet_hash, str):
+            raise ServiceError("bad_request", "otp and packet_hash must be strings")
+        with self._tx():
+            case = self._load(case_id)
+            self._mutable(case)
+            self._require(case_id, "share_with_lender")
+            review = case["review"]
+            if review is None:
+                raise ServiceError("conflict", "there is no current review to approve")
+            if packet_hash != review["packet_hash"]:
+                raise ServiceError("conflict", "the application changed: read the new review before approving")
+            self._check_otp(case_id, otp)
+            gate = ApprovalGate(case_id, self._audit(case_id))
+            digest = gate.owner_approves(review["packet"], f"owner:{case_id}", otp_ok=True)
+            self.store.put_approval(case_id, digest, self.clock())
+            case["status"] = APPROVED
+            self.store.save_case(case)
+        return {"status": APPROVED, "packet_hash": digest}
+
+    def submit(self, case_id) -> dict:
+        with self._tx():
+            case = self._load(case_id)
+            if case["submission"] is not None:
+                return case["submission"]
+            self._require(case_id, "share_with_lender")
+            approved = self.store.get_approval(case_id)
+            if case["review"] is None or approved is None:
+                self._audit(case_id).add("system", "SUBMIT_BLOCKED", {"reason": "not approved"})
+                raise ServiceError("forbidden", "the owner has not approved this application")
+            gate = ApprovalGate(case_id, self._audit(case_id))
+            gate._approved.add(approved)                      # the gate re-checks it against the packet
+            try:
+                result = gate.submit(case["review"]["packet"], CHANNEL, self._consents(case_id))
+            except PermissionError as e:
+                raise ServiceError("forbidden", str(e)) from None
+            result.update(application_id=case["app_id"], mode="SIMULATED")
+            case["status"], case["submission"] = SUBMITTED, result
+            self.store.save_case(case)
+        return result
+
+    # ---- JanAI Café assistance (can assist, can never approve or submit)
+
+    def cafe_ticket(self, case_id) -> dict:
+        with self._tx():
+            case = self._load(case_id)
+            self._require(case_id, "cafe_assist")
+            if not case["state"]["done"]:
+                raise ServiceError("conflict", "complete the questions before asking for a Cafe code")
+            code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
+            self.store.delete_tickets(case_id)                # one live code per case
+            self.store.put_ticket(_sha(code), case_id, self.clock() + TICKET_TTL_S)
+            self._audit(case_id).add(f"owner:{case_id}", "CAFE_TICKET_ISSUED", {})
+        payload = json.dumps({"app": case["app_id"], "code": code, "mode": "SIMULATED"}, separators=(",", ":"))
+        return {"code": code, "expires_in": TICKET_TTL_S,
+                "qr_text": base64.urlsafe_b64encode(payload.encode()).decode()}
+
+    def _ticket_case(self, code, operator_id):
+        if not isinstance(operator_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,40}", operator_id):
+            raise ServiceError("bad_request", "operator_id must be 1-40 letters, digits, dots, dashes or underscores")
+        ticket = self.store.get_ticket(_sha(code.strip().upper())) if isinstance(code, str) else None
+        if ticket is None:
+            raise ServiceError("not_found", "no such Cafe code")
+        if self.clock() >= ticket["expires"]:
+            raise ServiceError("forbidden", "the Cafe code has expired")
+        case = self._load(ticket["case_id"])
+        self._require(case["case_id"], "cafe_assist")
+        return case
+
+    @staticmethod
+    def _cafe_view(case) -> dict:
+        """Everything an operator may see. No statement, analysis, risk, gender or category."""
+        answers = case["state"]["answers"]
+        return {"application_id": case["app_id"], "requested_amount": answers.get("loan_needed"),
+                "sector": answers.get("sector"), "document_checklist": list(cam.DOC_CHECKLIST),
+                "steps": [{"step": s, "status": "DONE_SIMULATED" if i < case["cafe_steps"] else "PENDING"}
+                          for i, s in enumerate(CAFE_STEPS)],
+                "operator_can_approve": False}
+
+    def cafe_open(self, code, operator_id) -> dict:
+        with self._tx():
+            case = self._ticket_case(code, operator_id)
+            self._audit(case["case_id"]).add(f"cafe:{operator_id}", "CAFE_OPENED", {})
+            return self._cafe_view(case)
+
+    def cafe_step(self, code, operator_id, step) -> dict:
+        """Record the next SIMULATED step. Repeating a finished step changes nothing."""
+        with self._tx():
+            case = self._ticket_case(code, operator_id)
+            if step not in CAFE_STEPS:
+                raise ServiceError("bad_request", "unknown step")
+            position = CAFE_STEPS.index(step)
+            if position > case["cafe_steps"]:
+                raise ServiceError("conflict", "complete the earlier steps first")
+            if position == case["cafe_steps"]:
+                case["cafe_steps"] += 1
+                self.store.save_case(case)
+                self._audit(case["case_id"]).add(f"cafe:{operator_id}", "CAFE_STEP",
+                                                 {"step": step, "mode": "SIMULATED"})
+            return self._cafe_view(case)
+
+    # ---- audit and erasure
+
+    def audit_trail(self, case_id) -> dict:
+        with self._tx():
+            if not isinstance(case_id, str):
+                self._find(case_id)
+            log = self._audit(case_id)
+            entries = log.rows
+            if not entries:                                   # an erased case still has its tombstone
+                self._find(case_id)
+            return {"entries": entries, "valid": log.verify()}
+
+    def erase_case(self, case_id) -> dict:
+        with self._tx():
+            self._find(case_id)
+            self.store.erase(case_id)
+            self._audit(case_id).add(f"owner:{case_id}", "CASE_ERASED", {})
+        return {"case_id": case_id, "erased": True}
