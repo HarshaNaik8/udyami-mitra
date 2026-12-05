@@ -119,8 +119,9 @@ class CaseService:
         return self.store.consents(case_id, self.clock)
 
     def _require(self, case_id, scope):
+        """The live grant, or consent_required."""
         try:
-            self._consents(case_id).require(scope)
+            return self._consents(case_id).require(scope)
         except ConsentError as e:
             raise ServiceError("consent_required", str(e)) from None
 
@@ -136,10 +137,12 @@ class CaseService:
         return case
 
     def _load(self, case_id):
-        """The case, with financial data dropped first if its consent has lapsed."""
+        """The case, after dropping whatever a lapsed consent no longer covers."""
         case = self._find(case_id)
         if case["analysis"] is not None and not self._consents(case_id).active("upi_statement"):
             self._drop_financial(case, "system", "consent_expired")
+        if self.store.get_approval(case_id) and not self._consents(case_id).active("share_with_lender"):
+            self._void_approval(case, "system", "consent_expired")
         return case
 
     def _mutable(self, case):
@@ -412,9 +415,11 @@ class CaseService:
     def cafe_ticket(self, case_id) -> dict:
         with self._tx():
             case = self._load(case_id)
-            self._require(case_id, "cafe_assist")
+            grant = self._require(case_id, "cafe_assist")
             now = self.clock()
-            expires = min(now + TICKET_TTL_S, self._consents(case_id).active("cafe_assist")["expires"])
+            if now >= grant["expires"]:                       # lapsed since it was read
+                raise ServiceError("consent_required", "no valid consent for 'cafe_assist'")
+            expires = min(now + TICKET_TTL_S, grant["expires"])
             if not case["state"]["done"]:
                 raise ServiceError("conflict", "complete the questions before asking for a Cafe code")
             code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))

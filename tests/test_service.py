@@ -3,7 +3,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app import dialog
 from app.service import CaseService, ServiceError
-from app.store import Store
+from app.store import Store, StoreConsents
 from msme_credit import cam, matcher
 from msme_credit.consent import ConsentError, SCOPES
 
@@ -599,6 +599,40 @@ class FixRound1(Base):
             for fn, *args in calls:
                 with self.subTest(fn=fn.__name__, bad=ascii(bad)):
                     self.code("not_found", fn, bad, *args)
+
+
+class FollowUps(Base):
+    def test_cafe_consent_lapsing_mid_request(self):
+        cid = self.profile_case()
+        self.store.consents(cid, self.clock).grant("cafe_assist", "test", ttl_s=10)
+        require = StoreConsents.require
+
+        def lapse_after(consents, scope, now=None):
+            grant = require(consents, scope, now)
+            self.clock.now += 10                          # expires between this read and the next
+            return grant
+
+        with mock.patch.object(StoreConsents, "require", lapse_after):
+            self.code("consent_required", self.svc.cafe_ticket, cid)
+        self.assertEqual(self.sql("SELECT * FROM tickets WHERE case_id = ?", cid), [])
+
+    def test_expired_share_consent_voids_approval(self):
+        cid, review = self.reviewed()
+        self.store.consents(cid, self.clock).grant("share_with_lender", "test", ttl_s=60)
+        self.svc.approve(cid, self.svc.request_otp(cid)["demo_otp"], review["packet_hash"])
+        self.clock.now += 61
+        self.svc.set_consent(cid, "share_with_lender", True)    # first access after the lapse is the re-grant
+        self.assertTrue(self.svc.get_case(cid)["has_statement"])
+        self.assertEqual(self.status(cid), "REVIEWED")
+        self.assertIn("APPROVAL_VOIDED", self.actions(cid))
+        self.code("forbidden", self.svc.submit, cid)
+
+    def test_lapsed_share_consent_without_approval_keeps_live_otp(self):
+        cid, review = self.reviewed()
+        otp = self.svc.request_otp(cid)["demo_otp"]
+        self.svc.get_case(cid)
+        self.assertNotIn("APPROVAL_VOIDED", self.actions(cid))
+        self.svc.approve(cid, otp, review["packet_hash"])
 
 
 class AuditAndErase(Base):
