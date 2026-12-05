@@ -2,10 +2,12 @@
 
 Every case route needs that case's owner token: a case id alone authorises nothing. Café routes need an operator token.
 Bodies, tokens, OTPs and café codes are never logged. No store transaction here spans a network call.
+Wrong PINs and unknown café codes are rate limited; POST bodies must be JSON; a loopback server checks the Host header.
 """
 import hashlib
 import hmac
 import io
+import ipaddress
 import json
 import logging
 import re
@@ -28,7 +30,9 @@ MAX_BODY = 1 << 20
 DRAIN_LIMIT = 8 * MAX_BODY                # read this much of an oversized body so the client can see the 413
 MAX_KEY = 200
 OPERATOR_TTL_S = 8 * 3600
-PIN_FAILURES, PIN_WINDOW_S = 5, 300
+MIN_PIN = 6
+PIN_FAILURES, PIN_FAILURES_TOTAL, PIN_WINDOW_S = 5, 20, 300           # per client, and from all clients together
+CODE_MISSES, CODE_WINDOW_S = 10, 300                                  # unknown café codes per operator token
 STATUS = {"not_found": 404, "forbidden": 403, "bad_request": 400, "conflict": 409, "consent_required": 403}
 SECURITY_HEADERS = (
     ("X-Content-Type-Options", "nosniff"),
@@ -50,6 +54,30 @@ class HttpError(Exception):
 
 def _unauthorized(message="a valid token is required"):
     return HttpError(401, "unauthorized", message, (("WWW-Authenticate", "Bearer"),))
+
+
+def _too_many(message):
+    return HttpError(429, "too_many_requests", message)
+
+
+def _client_key(address) -> str:
+    """Who a PIN guess is counted against. One IPv6 user usually holds a whole /64."""
+    try:
+        ip = ipaddress.ip_address(address.split("%")[0])
+    except ValueError:
+        return address
+    if ip.version == 4:
+        return str(ip)
+    return str(ip.ipv4_mapped or ipaddress.ip_network((int(ip) >> 64 << 64, 64)))
+
+
+def allowed_hosts(bound, port):
+    """Host header values a loopback server answers to (against DNS rebinding), or None for any other bind."""
+    ip = ipaddress.ip_address(bound)
+    if not ip.is_loopback:
+        return None
+    names = {"localhost", "127.0.0.1", "[::1]", f"[{ip}]" if ip.version == 6 else str(ip)}
+    return {f"{n}:{port}" for n in names} | (names if port == 80 else set())
 
 
 def _sha(data) -> str:
@@ -111,12 +139,16 @@ class Server(ThreadingHTTPServer):
     request_queue_size = 64
 
     def __init__(self, address, service, operator_pin, web_root, sample_path):
+        if len(operator_pin) < MIN_PIN:
+            raise ValueError(f"the Cafe operator PIN must be at least {MIN_PIN} characters")
         if ":" in address[0]:
             self.address_family = socket.AF_INET6
         super().__init__(address, Handler)
         self.service, self.operator_pin = service, operator_pin
         self.web_root, self.sample_path = Path(web_root), Path(sample_path)
-        self._pin_lock, self._pin_failures = threading.Lock(), {}
+        self.allowed_hosts = allowed_hosts(*self.server_address[:2])
+        self._pin_lock, self._pin_failures = threading.Lock(), []     # (time, client): never above the total cap
+        self._code_lock, self._code_misses = threading.Lock(), {}     # operator token hash -> times
         self._key_lock, self._keys = threading.Lock(), {}
 
     def handle_error(self, request, client_address):
@@ -125,16 +157,28 @@ class Server(ThreadingHTTPServer):
             log.error("request failed: %s", error.__name__)
 
     def check_pin(self, address, pin):
-        """One guess. Checked and counted under one lock, so parallel guesses cannot slip past the limit."""
+        """One guess. Checked and counted under one lock, so parallel guesses cannot slip past the limits."""
+        client = _client_key(address)
         with self._pin_lock:
             now = self.service.clock()
-            self._pin_failures = {a: kept for a, times in self._pin_failures.items()
-                                  if (kept := [t for t in times if now - t < PIN_WINDOW_S])}
-            if len(self._pin_failures.get(address, ())) >= PIN_FAILURES:
-                raise HttpError(429, "too_many_requests", "too many wrong PINs: try again later")
+            self._pin_failures = [(t, c) for t, c in self._pin_failures if now - t < PIN_WINDOW_S]
+            if (len(self._pin_failures) >= PIN_FAILURES_TOTAL
+                    or sum(c == client for _, c in self._pin_failures) >= PIN_FAILURES):
+                raise _too_many("too many wrong PINs: try again later")
             if not hmac.compare_digest(pin.encode("utf-8"), self.operator_pin.encode("utf-8")):
-                self._pin_failures.setdefault(address, []).append(now)
+                self._pin_failures.append((now, client))
                 raise _unauthorized("wrong PIN")
+
+    def check_code(self, token_hash, code):
+        """Before a café lookup: refuse an operator who keeps naming codes that do not exist, and count this one."""
+        with self._code_lock:
+            now = self.service.clock()
+            self._code_misses = {who: kept for who, times in self._code_misses.items()
+                                 if (kept := [t for t in times if now - t < CODE_WINDOW_S])}
+            if len(self._code_misses.get(token_hash, ())) >= CODE_MISSES:
+                raise _too_many("too many unknown Cafe codes: try again later")
+            if not self.service.cafe_code_known(code):
+                self._code_misses.setdefault(token_hash, []).append(now)
 
     @contextmanager
     def key_lock(self, name):
@@ -201,13 +245,14 @@ class Handler(BaseHTTPRequestHandler):
         self._dispatch()
 
     def _dispatch(self):
-        self.route = "static"                                 # a template, never the raw path: that is what is logged
         path = self.path.split("?", 1)[0]
+        api = path == "/api" or path.startswith("/api/")
+        self.route = "/api/?" if api else "static"            # a template, never the raw path: that is what is logged
         headers = ()
         try:
             raw = self._read_body()
-            if path == "/api" or path.startswith("/api/"):
-                self.route = "/api/?"
+            self._check_headers(api, raw)
+            if api:
                 status, body = 200, self._api(path, raw)
             elif self.command != "GET":
                 raise HttpError(405, "method_not_allowed", "method not allowed")
@@ -247,6 +292,16 @@ class Handler(BaseHTTPRequestHandler):
             raise HttpError(400, "bad_request", "the body is shorter than its Content-Length")
         return raw
 
+    def _check_headers(self, api, raw):
+        allowed = self.server.allowed_hosts
+        if allowed is not None:
+            hosts = self.headers.get_all("Host", [])
+            if len(hosts) != 1 or hosts[0].strip().lower() not in allowed:
+                raise HttpError(421, "misdirected", "this server does not answer to that host name")
+        # another site's page can post text or form data without asking the browser first, but not JSON
+        if api and raw and self.command == "POST" and self.headers.get_content_type() != "application/json":
+            raise HttpError(415, "unsupported_media_type", "send the body as application/json")
+
     # ---- API
 
     def _api(self, path, raw):
@@ -269,12 +324,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._login(_json_body(raw))
             case ["cafe", "tickets", code] if code:
                 self._expect("/api/cafe/tickets/{code}", "GET")
-                return self.server.service.cafe_open(code, self._token("operator")["operator_id"])
+                operator = self._token("operator")
+                self.server.check_code(operator["token_hash"], code)
+                return self.server.service.cafe_open(code, operator["operator_id"])
             case ["cafe", "tickets", code, "step"] if code:
                 self._expect("/api/cafe/tickets/{code}/step", "POST")
-                operator_id = self._token("operator")["operator_id"]
+                operator, step = self._token("operator"), _json_body(raw).get("step")
+                self.server.check_code(operator["token_hash"], code)
                 # not stored for replay: a repeated step changes nothing, and the access checks must run every time
-                return self.server.service.cafe_step(code, operator_id, _json_body(raw).get("step"))
+                return self.server.service.cafe_step(code, operator["operator_id"], step)
         raise HttpError(404, "not_found", "no such route")
 
     def _expect(self, route, *methods):

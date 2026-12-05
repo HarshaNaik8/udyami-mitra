@@ -44,7 +44,11 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     store = Store(config["db_path"])
     service = CaseService(store, demo_mode=config["demo_mode"], agents=AgentHub.from_env(os.environ))
-    server = make_server(service, config["host"], config["port"], config["pin"])
+    try:
+        server = make_server(service, config["host"], config["port"], config["pin"])
+    except ValueError as e:                                   # e.g. a PIN too short: say why, never the value
+        store.close()
+        raise SystemExit(f"Not starting: {e}") from None
     print(f"Serving on http://{config['host']}:{server.server_address[1]} "
           f"(demo mode {'on' if config['demo_mode'] else 'off'}; Ctrl-C stops)", flush=True)
     if config["pin_generated"]:

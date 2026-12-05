@@ -518,10 +518,17 @@ class CaseService:
         return {"code": code, "expires_in": int(expires - now),
                 "qr_text": base64.urlsafe_b64encode(payload.encode()).decode()}
 
+    def _ticket(self, code):
+        return self.store.get_ticket(_sha(code.strip().upper())) if isinstance(code, str) else None
+
+    def cafe_code_known(self, code) -> bool:
+        """Whether a ticket exists, live or not (for the HTTP layer to count guesses). Grants nothing."""
+        return self._ticket(code) is not None
+
     def _ticket_case(self, code, operator_id):
         if not isinstance(operator_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,40}", operator_id):
             raise ServiceError("bad_request", "operator_id must be 1-40 letters, digits, dots, dashes or underscores")
-        ticket = self.store.get_ticket(_sha(code.strip().upper())) if isinstance(code, str) else None
+        ticket = self._ticket(code)
         if ticket is None:
             raise ServiceError("not_found", "no such Cafe code")
         if self.clock() >= ticket["expires"]:

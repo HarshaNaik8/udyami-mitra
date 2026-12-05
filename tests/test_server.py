@@ -5,7 +5,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app import __main__ as entry
 from app.agents import AgentHub
-from app.server import make_server
+from app.server import HttpError, allowed_hosts, make_server
 from app.service import CaseService
 from app.store import Store
 from test_service import ANSWERS, CSV, Clock
@@ -36,7 +36,7 @@ class Base(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
         self.port = self.server.server_address[1]
 
-    def call(self, method, path, body=None, token=None, key=None, raw=None):
+    def call(self, method, path, body=None, token=None, key=None, raw=None, content_type="application/json"):
         """(status, parsed JSON or bytes, headers)."""
         headers = {}
         if token:
@@ -45,6 +45,8 @@ class Base(unittest.TestCase):
             headers["Idempotency-Key"] = key
         if body is not None:
             raw = json.dumps(body).encode()
+        if raw is not None:
+            headers["Content-Type"] = content_type
         request = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data=raw, headers=headers,
                                          method=method)
         try:
@@ -502,6 +504,137 @@ class Static(Base):
                 self.assertNotIn("Python", headers["Server"])
                 if path.startswith("/api/"):
                     self.assertEqual(headers["Cache-Control"], "no-store")
+
+
+class Hardening(Base):
+    def raw_request(self, method, path, headers, body=b""):
+        """Only the headers given (plus Content-Length): urllib would add its own Host and Content-Type."""
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        self.addCleanup(conn.close)
+        conn.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
+        for name, value in headers:
+            conn.putheader(name, value)
+        if body:
+            conn.putheader("Content-Length", str(len(body)))
+        conn.endheaders(body or None)
+        response = conn.getresponse()
+        return response.status, response.read()
+
+    def guess(self, address, pin="000000"):
+        try:
+            self.server.check_pin(address, pin)
+        except HttpError as e:
+            return e.status
+        return 200
+
+    def test_ipv6_clients_are_counted_per_64(self):
+        self.assertEqual([self.guess(f"2001:db8:1:2::{n}") for n in range(1, 6)], [401] * 5)
+        self.assertEqual(self.guess("2001:db8:1:2:aaaa:bbbb:cccc:9", PIN), 429)
+        self.assertEqual(self.guess("2001:db8:1:3::1", PIN), 200)
+        self.assertEqual([self.guess("fe80::1%eth0") for _ in range(5)], [401] * 5)
+        self.assertEqual(self.guess("fe80::2%eth1"), 429)
+
+    def test_ipv4_mapped_clients_stay_separate(self):
+        self.assertEqual([self.guess("::ffff:10.0.0.1") for _ in range(5)], [401] * 5)
+        self.assertEqual(self.guess("10.0.0.1", PIN), 429)
+        self.assertEqual(self.guess("::ffff:10.0.0.2", PIN), 200)
+
+    def test_global_pin_cap_and_bounded_memory(self):
+        self.assertEqual([self.guess(f"10.0.{n}.1") for n in range(20)], [401] * 20)
+        self.assertEqual({self.guess(f"10.1.{n}.1") for n in range(200)}, {429})
+        self.assertEqual(self.guess("192.0.2.7", PIN), 429)
+        self.assertEqual(len(self.server._pin_failures), 20)
+        self.clock.now += 301
+        self.assertEqual(self.guess("192.0.2.7", PIN), 200)
+        self.assertEqual(len(self.server._pin_failures), 0)
+
+    def test_short_pin_is_refused(self):
+        for pin in ("", "1", "12345"):
+            with self.subTest(pin), self.assertRaises(ValueError):
+                make_server(self.svc, "127.0.0.1", 0, pin)
+        env = {"CAFE_OPERATOR_PIN": "31337", "PORT": "0", "DB_PATH": str(self.tmp / "m.db")}
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env), mock.patch.object(entry, "load_env"), redirect_stdout(out), \
+                mock.patch.object(entry.logging, "basicConfig"), self.assertRaises(SystemExit) as stopped, \
+                mock.patch("app.server.Server.serve_forever", side_effect=AssertionError("started")):
+            entry.main()
+        self.assertIn("at least 6", str(stopped.exception))
+        self.assertNotIn("31337", str(stopped.exception) + out.getvalue())
+
+    def test_cross_origin_style_posts_are_refused_and_not_counted(self):
+        body = json.dumps({"operator_id": "op1", "pin": "000000"}).encode()
+        for kind in ("text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x"):
+            for _ in range(10):
+                status, data, _ = self.call("POST", "/api/cafe/login", raw=body, content_type=kind)
+                self.assertEqual((status, data["error"]), (415, "unsupported_media_type"), kind)
+        host = ("Host", f"127.0.0.1:{self.port}")
+        self.assertEqual(self.raw_request("POST", "/api/cafe/login", [host], body)[0], 415)
+        self.assertEqual(self.server._pin_failures, [])
+        self.assertTrue(self.operator())
+        self.assertEqual(self.call("POST", "/api/cases", raw=b'{"lang":"en"}',
+                                   content_type="Application/JSON; charset=utf-8")[0], 200)
+        self.assertEqual(self.raw_request("POST", "/api/cases/x/submit", [host])[0], 401)    # no body: no type needed
+
+    def test_host_allow_list_on_loopback(self):
+        port = self.port
+        for host in (f"localhost:{port}", f"LocalHost:{port}", f"127.0.0.1:{port}", f"[::1]:{port}"):
+            with self.subTest(host):
+                self.assertEqual(self.raw_request("GET", "/api/health", [("Host", host)])[0], 200)
+        bad = ([], [("Host", "evil.example")], [("Host", f"evil.example:{port}")], [("Host", "127.0.0.1")],
+               [("Host", f"127.0.0.1:{port + 1}")], [("Host", f"127.0.0.1.evil.example:{port}")],
+               [("Host", f"127.0.0.1:{port}"), ("Host", "evil.example")])
+        for headers in bad:
+            for path in ("/api/health", "/"):
+                with self.subTest(headers=headers, path=path):
+                    status, data = self.raw_request("GET", path, headers)
+                    self.assertEqual((status, json.loads(data)["error"]), (421, "misdirected"))
+        body = json.dumps({"operator_id": "op1", "pin": "000000"}).encode()
+        headers = [("Host", "evil.example"), ("Content-Type", "application/json")]
+        self.assertEqual(self.raw_request("POST", "/api/cafe/login", headers, body)[0], 421)
+        self.assertEqual(self.server._pin_failures, [])
+
+    def test_host_list_applies_only_to_loopback_binds(self):
+        self.assertIsNone(allowed_hosts("0.0.0.0", 8000))
+        self.assertIsNone(allowed_hosts("192.168.1.4", 8000))
+        self.assertIn("127.0.0.2:8000", allowed_hosts("127.0.0.2", 8000))
+        self.assertIn("[::1]:8000", allowed_hosts("::1", 8000))
+        self.assertIn("localhost", allowed_hosts("127.0.0.1", 80))         # browsers leave out port 80
+
+    def test_unknown_cafe_codes_are_limited_per_operator_token(self):
+        cid, token = self.profile_case()
+        self.consent(cid, token, "cafe_assist")
+        code = self.ok("POST", f"/api/cases/{cid}/cafe-ticket", token=token)["code"]
+        operator, other = self.operator(), self.operator("op2")
+        for _ in range(12):                                   # real codes never count
+            self.ok("GET", f"/api/cafe/tickets/{code}", token=operator)
+        statuses = [self.call("GET", f"/api/cafe/tickets/WRONG{n}", token=operator)[0] for n in range(5)]
+        statuses += [self.call("POST", f"/api/cafe/tickets/WRONG{n}/step", {"step": "ekyc"}, operator)[0]
+                     for n in range(5)]
+        self.assertEqual(statuses, [404] * 10)
+        for method, path, body in (("GET", "WRONG", None), ("GET", code, None),
+                                   ("POST", f"{code}/step", {"step": "ekyc"})):
+            status, data, _ = self.call(method, f"/api/cafe/tickets/{path}", body, operator)
+            self.assertEqual((status, data["error"]), (429, "too_many_requests"), path)
+        self.ok("GET", f"/api/cafe/tickets/{code}", token=other)
+        self.clock.now += 301
+        self.ok("GET", f"/api/cafe/tickets/{code}", token=operator)
+        self.assertEqual(self.server._code_misses, {})
+
+    def test_parallel_code_guesses_do_not_beat_the_limit(self):
+        operator, statuses = self.operator(), []
+        threads = [threading.Thread(target=lambda: statuses.append(
+            self.call("GET", "/api/cafe/tickets/WRONG", token=operator)[0])) for _ in range(20)]
+        for t in threads: t.start()
+        for t in threads: t.join()
+        self.assertEqual(sorted(statuses), [404] * 10 + [429] * 10)
+
+    def test_errors_before_routing_are_not_logged_as_static(self):
+        with self.assertLogs("app.server", "INFO") as logs:
+            self.call("POST", "/api/cases", raw=b" " * ((1 << 20) + 1))
+            self.raw_request("GET", "/api/health", [("Host", "evil.example")])
+            self.call("POST", "/api/cafe/login", raw=b"{}", content_type="text/plain")
+        lines = [line.split(":", 2)[2] for line in logs.output]
+        self.assertEqual(lines, ["POST /api/? 413", "GET /api/? 421", "POST /api/? 415"])
 
 
 class Entry(unittest.TestCase):
