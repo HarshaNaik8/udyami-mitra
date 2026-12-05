@@ -332,6 +332,64 @@ class Languages(unittest.TestCase):
         self.assertEqual((r["type"], s2["pending"]), ("retry", s["pending"]))
 
 
+class ReviewRound1(unittest.TestCase):
+    def test_only_a_plain_confirmation_commits(self):
+        pending, _ = say(at("loan_needed"), "5 lakh")
+        for text in ("ok two lakh", "yes but make it two lakh", "right, actually fifty thousand", "wait is that right",
+                     "ok wait", "is that right", "yes?", "हाँ लेकिन दो लाख", "ಸರಿ ಆದರೆ ಎರಡು ಲಕ್ಷ"):
+            s, r = dialog.turn(pending, text)
+            self.assertEqual(r["type"], "retry", text)
+            self.assertEqual((s["pending"], s["answers"]), (pending["pending"], pending["answers"]), text)
+
+    def test_confirmations_with_fillers_commit(self):
+        pending, _ = say(at("loan_needed"), "5 lakh")
+        for text in ("yes", "ok", "yes that is correct", "that's right", "haan ji", "हाँ सही है", "ಹೌದು ಸರಿ",
+                     "ஆம் சரி", "అవును అండి", "yes 5 lakh", "yes, ₹5,00,000", "ಹೌದು, 5 ಲಕ್ಷ", "yes 5 lakh rupees"):
+            s, _ = dialog.turn(pending, text)
+            self.assertEqual(s["answers"].get("loan_needed"), 500_000, text)
+        for field, first, again in (("location", "village", "yes village"), ("age", "34", "yes I am 34 years old"),
+                                    ("gender", "skip", "yes skip"), ("in_default", "no", "yes that is right")):
+            s, _ = say(at(field), first, again)
+            self.assertIn(field, s["answers"], again)
+
+    def test_unsure_is_not_no(self):
+        for text in ("pata nahi", "पता नहीं", "नहीं पता", "not sure", "no idea", "don't know", "I don’t know", "do not know",
+                     "ಗೊತ್ತಿಲ್ಲ", "ಇಲ್ಲ ಗೊತ್ತಿಲ್ಲ", "gottu illa", "தெரியாது", "இல்லை தெரியவில்லை", "theriyadhu",
+                     "తెలియదు", "లేదు తెలీదు", "teliyadu"):
+            self.assertIsNone(intake.parse_yes_no(text), text)
+            s, r = dialog.turn(at("in_default"), text)
+            self.assertEqual((r["type"], s["pending"]), ("retry", None), text)
+
+    def test_negated_choice_is_not_selected(self):
+        for field, text in (("greenfield", "it is not new"), ("greenfield", "naya nahi hai"), ("greenfield", "hosa alla"),
+                            ("greenfield", "புதிய தொழில் இல்லை"), ("greenfield", "కొత్త కాదు"), ("greenfield", "नया नहीं है"),
+                            ("greenfield", "it isn't new"), ("category", "I am not SC"), ("location", "not a village"),
+                            ("gender", "not a man"), ("gender", "don't skip")):
+            s, r = dialog.turn(at(field), text)
+            self.assertEqual((r["type"], s["pending"]), ("retry", None), text)
+
+    def test_negator_inside_a_label_is_fine(self):
+        for text in ("prefer not to say", "बताना नहीं चाहते"):
+            self.assertEqual(dialog.turn(at("gender"), text)[0]["pending"]["value"], "UNDISCLOSED", text)
+
+    def test_choice_correction_after_leading_no(self):
+        pending, _ = say(at("location"), "village")
+        self.assertEqual(dialog.turn(pending, "no, city")[0]["pending"]["value"], "urban")
+        for text in ("not a village", "no, not city"):
+            s, r = dialog.turn(pending, text)
+            self.assertEqual((r["type"], s["pending"]), ("question", None), text)
+
+    def test_amount_sums_only_adjacent_groups(self):
+        for text in ("not 5 lakh, 50 thousand", "5 lakh, 50 thousand", "5 lakh not 50 thousand",
+                     "5 lakh नहीं 50 हज़ार", "5 lakh or 50 thousand", "5 lakh. 50 thousand"):
+            self.assertIsNone(intake.parse_amount(text), text)
+        for text in ("1 lakh 50 thousand", "1 lakh and 50 thousand", "1 लाख और 50 हज़ार", "1 ಲಕ್ಷ ಮತ್ತು 50 ಸಾವಿರ",
+                     "1 லட்சம் மற்றும் 50 ஆயிரம்", "1 లక్ష మరియు 50 వేలు", "1lakh 50k"):
+            self.assertEqual(intake.parse_amount(text), 150_000, text)
+        self.assertEqual(intake.parse_amount("5,00,000"), 500_000)
+        self.assertEqual(intake.parse_amount("no, 6 lakh"), 600_000)
+
+
 class Json(unittest.TestCase):
     def test_round_trip_mid_flow(self):
         s = dialog.new_state("ta")

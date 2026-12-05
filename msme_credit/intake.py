@@ -9,6 +9,12 @@ THOUSAND = ("thousand", "hazar", "hazaar", "savira", "saavira", "aayiram", "ayir
             "हज़ार", "हजार", "ಸಾವಿರ", "ஆயிர", "వేయి", "వెయ్యి", "వేల", "వేలు")
 CRORE = ("crore", "karod", "koti", "kodi", "करोड़", "ಕೋಟಿ", "கோடி", "కోటి", "కోట్ల")
 SHORT_UNITS = {"k": 1000, "l": 100_000, "cr": 10_000_000}
+AND = ("and", "&", "aur", "और", "mattu", "ಮತ್ತು", "matrum", "மற்றும்", "mariyu", "మరియు")
+UNSURE = ("not sure", "no idea", "don t know", "dont know", "do not know", "pata nahi", "pata nahin", "nahi pata", "nahin pata",
+          "maloom nahi", "पता नहीं", "नहीं पता", "मालूम नहीं", "पक्का नहीं",
+          "gottilla", "gottu illa", "ಗೊತ್ತಿಲ್ಲ", "ಗೊತ್ತು ಇಲ್ಲ", "ಖಚಿತವಿಲ್ಲ",
+          "theriyadhu", "theriyathu", "theriyala", "theriyavillai", "தெரியாது", "தெரியவில்லை", "தெரியல",
+          "teliyadu", "teliyadhu", "teliyaledu", "తెలియదు", "తెలీదు", "తెలియలేదు")
 
 QUESTIONS = {   # fields asked in order; one question at a time, spoken via TTS
     "business": {"en": "What work does your business do?", "hi": "आपका काम क्या है?", "kn": "ನಿಮ್ಮ ವ್ಯವಹಾರ ಏನು?", "ta": "உங்கள் தொழில் என்ன?", "te": "మీ వ్యాపారం ఏమిటి?"},
@@ -39,7 +45,8 @@ def _words(group) -> set:
     return {normalise(w) for w in group}
 
 
-def _scale(unit: str) -> int:
+def unit_scale(unit: str) -> int:
+    """Multiplier of an amount unit word; 1 if it is not one."""
     unit = unit.strip(".,;:!?/-")
     if unit in SHORT_UNITS: return SHORT_UNITS[unit]
     for group, mult in ((CRORE, 10_000_000), (LAKH, 100_000), (THOUSAND, 1000)):
@@ -50,15 +57,27 @@ def _scale(unit: str) -> int:
 def parse_amount(text: str):
     """Rupees from "5 lakh", "₹5,00,000", "1 lakh 50 thousand". Several unrelated numbers -> None."""
     t = re.sub(r"(?<=\d),(?=\d)", "", normalise(text))
-    pairs = [(float(n), _scale(u)) for n, u in re.findall(r"(\d+(?:\.\d+)?|(?<![\w.])\.\d+)\s*([^\s\d]*)", t)]
-    if not pairs: return None
+    found = list(re.finditer(r"(\d+(?:\.\d+)?|(?<![\w.])\.\d+)\s*([^\s\d,;]*)", t))
+    if not found: return None
+    pairs = [(float(m[1]), unit_scale(m[2])) for m in found]
     scales = [s for _, s in pairs]
-    if len(pairs) > 1 and (1 in scales or any(a <= b for a, b in zip(scales, scales[1:]))): return None
+    if len(pairs) > 1:
+        if 1 in scales or any(a <= b for a, b in zip(scales, scales[1:])): return None
+        # only groups that are next to each other add up: "<unit> [and] <number>", no comma, negator or other word
+        joint = r"\s*[^\s\d,;.!?।]+\s*(?:(?:%s)\s*)?" % "|".join(re.escape(normalise(w)) for w in AND)
+        if any(not re.fullmatch(joint, t[a.end(1):b.start()]) for a, b in zip(found, found[1:])): return None
     total = sum(n * s for n, s in pairs)
     return int(round(total)) if total < 1e15 else None
 
 
+def is_unsure(text: str) -> bool:
+    """"I don't know" in any supported language: neither yes nor no."""
+    said = f" {' '.join(tokens(text))} "
+    return any(f" {' '.join(tokens(p))} " in said for p in UNSURE)
+
+
 def parse_yes_no(text: str):
+    if is_unsure(text): return None
     toks = set(tokens(text))
     if toks & _words(NO): return False
     if toks & _words(YES): return True

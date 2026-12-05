@@ -6,7 +6,7 @@ nothing here calls a network or a model. State: {"lang", "answers": {}, "pending
 import copy
 import re
 
-from msme_credit.intake import normalise, parse_amount, parse_yes_no, tokens
+from msme_credit.intake import AND, YES, normalise, parse_amount, parse_yes_no, tokens, unit_scale
 
 LANGS = ("en", "hi", "kn", "ta", "te")
 
@@ -121,6 +121,20 @@ CHOICES = {
 
 SKIP_WORDS = ("skip|chodo|chhodo|chod do|छोड़ें|छोड़ दो|छोड़ो|bidi|bittubidi|ಬಿಡಿ|ಬಿಡು|ಬಿಟ್ಟುಬಿಡಿ|"
               "thavir|tavir|தவிர்|தவிர்க்கவும்|vadileyi|vadiley|వదిలేయి|వదిలేయండి")
+
+# A choice is not selected if one of these is said outside the matched phrase ("not new", "hosa alla").
+NEGATORS = set(tokens(
+    "not no nope never isn aren don isnt arent dont nahi nahin nai mat नहीं नही ना मत illa alla beda ಇಲ್ಲ ಅಲ್ಲ ಬೇಡ "
+    "illai இல்லை இல்ல அல்ல வேண்டாம் kaadu kadu ledu vaddu కాదు లేదు వద్దు"))
+# "no, city" while a read-back is pending: the leading "no" rejects the old value, the rest is the correction.
+LEADING_NO = re.compile(r"\s*(?:%s)\s*[,.;:!।]" % "|".join(
+    normalise(w) for w in "no nope nahi nahin नहीं illa alla ಇಲ್ಲ ಅಲ್ಲ illai இல்லை kaadu ledu కాదు లేదు".split()))
+# A read-back is confirmed only by yes words plus these; anything else keeps the value pending.
+FILLERS = set(tokens(
+    "that s is it its this the absolutely please sir madam hai ho bilkul है हो बिल्कुल ide ಇದೆ thaan தான் andi అండి"))
+VALUE_WORDS = set(tokens(
+    "i am my age rs rupees rupee रुपये रुपए ರೂಪಾಯಿ ரூபாய் రూపాయలు years year old साल वर्ष ವರ್ಷ வயது సంవత్సరాలు " + " ".join(AND)))
+CONFIRM_WORDS = set(tokens(" ".join(YES))) | FILLERS
 
 CONFIRM = _t("{v}. Is this correct?", "{v}। क्या यह सही है?", "{v}. ಇದು ಸರಿಯೇ?", "{v}. இது சரியா?", "{v}. ఇది సరైనదేనా?")
 YEARS = _t("{v} years", "{v} साल", "{v} ವರ್ಷ", "{v} வயது", "{v} సంవత్సరాలు")
@@ -278,12 +292,22 @@ def _spans(toks, phrases):
     return found
 
 
+def _negated(toks, spans) -> bool:
+    return any(t in NEGATORS and not any(a <= i < b for a, b in spans) for i, t in enumerate(toks))
+
+
+def _phrases(field, value):
+    labels, extra = CHOICES[field][value]
+    return [*labels.values(), *extra.split("|"), *([value] if isinstance(value, str) else [])]
+
+
 def _parse_choice(field, text):
     toks = tokens(text)
     hits = []
-    for value, (labels, extra) in CHOICES[field].items():
-        phrases = [*labels.values(), *extra.split("|"), *([value] if isinstance(value, str) else [])]
-        hits += [(span, value) for span in _spans(toks, phrases)]
+    for value in CHOICES[field]:
+        hits += [(span, value) for span in _spans(toks, _phrases(field, value))]
+    if _negated(toks, [span for span, _ in hits]):
+        return None
     # a match inside a longer one does not count ("other" inside "other backward class")
     values = {v for (a, b), v in hits
               if not any(c <= a and b <= d and d - c > b - a for (c, d), _ in hits)}
@@ -292,8 +316,11 @@ def _parse_choice(field, text):
 
 def _parse(field, text):
     """The value spoken for `field`, or None if it is missing, ambiguous or out of range."""
-    if field in SKIP_VALUE and _spans(tokens(text), SKIP_WORDS.split("|")):
-        return SKIP_VALUE[field]
+    if field in SKIP_VALUE:
+        toks = tokens(text)
+        skip = _spans(toks, SKIP_WORDS.split("|"))
+        if skip:
+            return None if _negated(toks, skip) else SKIP_VALUE[field]
     kind = FIELDS[field]
     if kind == "choice":
         return _parse_choice(field, text)
@@ -306,6 +333,25 @@ def _parse(field, text):
             return None
         return int(numbers[0]) if AGE_MIN <= int(numbers[0]) <= AGE_MAX else None
     return parse_yes_no(text)
+
+
+def _is_confirmation(field, value, text) -> bool:
+    """True only if the whole utterance says yes, optionally repeating the pending value."""
+    toks = tokens(text)
+    if parse_yes_no(text) is not True or "?" in text or toks[0] in ("is", "क्या"):
+        return False
+    allowed = CONFIRM_WORDS
+    if FIELDS[field] != "yesno" and _parse(field, text) == value:        # the value is repeated
+        if FIELDS[field] == "choice":
+            phrases = _phrases(field, value)
+            if field in SKIP_VALUE and value == SKIP_VALUE[field]:
+                phrases += SKIP_WORDS.split("|")
+            said = {i for a, b in _spans(toks, phrases) for i in range(a, b)}
+            toks = [t for i, t in enumerate(toks) if i not in said]
+        else:
+            toks = [t for t in toks if not (t.isdecimal() or unit_scale(t) != 1)]
+        allowed = allowed | VALUE_WORDS
+    return all(t in allowed for t in toks)
 
 
 # ---- transitions
@@ -325,17 +371,20 @@ def turn(state, text: str):
         state["pending"] = {"field": field, "value": value}
         return state, _readback(state)
 
-    answer = parse_yes_no(text)
     # For a yes/no field, "yes"/"no" can only mean confirm/reject.
-    value = None if FIELDS[field] == "yesno" else _parse(field, text)
-    if value is not None and not (value == pending["value"] and answer is True):
+    value = None
+    if FIELDS[field] != "yesno":
+        lead = LEADING_NO.match(normalise(text))
+        value = _parse(field, normalise(text)[lead.end():] if lead else text)
+    confirmed = (value is None or value == pending["value"]) and _is_confirmation(field, pending["value"], text)
+    if value is not None and not confirmed:
         state["pending"] = {"field": field, "value": value}          # the owner corrects themselves
         return state, _readback(state)
     if value is None and FIELDS[field] in ("amount", "number") and re.search(r"\d", text):
-        return state, _retry(state)                                  # never confirm over an unreadable number
-    if answer is True:
+        return state, _retry(state)                                  # never act on an unreadable number
+    if confirmed:
         _commit(state)
-    elif answer is False:
+    elif parse_yes_no(text) is False:
         state["pending"] = None
         state["done"] = _next_unanswered(state["answers"]) is None
     else:
