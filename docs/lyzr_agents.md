@@ -21,7 +21,7 @@ The calls below have been tested only against a fake transport. They have **not*
    # optional, default udyami-demo; never an email address (an address is ignored)
    LYZR_USER_ID=
    ```
-3. Build the service with `CaseService(store, agents=AgentHub.from_env(os.environ))`.
+3. Start the app with `python3 -m app`: it reads `.env` and builds the service with `AgentHub.from_env`.
 4. In the app, the owner must grant the `ai_processing` consent. Without it no call is made.
 5. Check `agent_trace` in a review: `source` is `lyzr` or `fallback`, and `reason` says why a fallback was used.
 
