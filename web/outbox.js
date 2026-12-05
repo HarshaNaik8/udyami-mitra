@@ -138,6 +138,7 @@
 
     async function clear() {
       for (const item of await pending()) await storage.remove(item.seq);
+      stalled(null);
       await changed();
     }
 

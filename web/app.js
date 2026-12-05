@@ -27,6 +27,8 @@
     "too many wrong codes: try again later": "otp_locked",
     "too many code requests: try again later": "otp_requests",
   };
+  // after these the code on screen can no longer approve anything
+  const DEAD_CODE = ["the code has expired", "too many attempts: request a new code", "no code is active: request a new one"];
 
   function stored(name, value) {
     try {
@@ -189,20 +191,20 @@
   }
 
   // For steps that must never be queued: what is already waiting goes first, then this one goes now or not at all.
-  async function live(work) {
-    return run(async () => {
-      await outbox.flush();
-      if (!navigator.onLine || (await outbox.pending()).length) {
-        const key = navigator.onLine && outbox.failure() === "server" ? "server_stuck" : "need_live";
-        throw Object.assign(new UI.ApiError(0, "network", ""), { key: key });
-      }
-      try {
-        await work();
-      } catch (e) {
-        if (e.network) e.key = "need_live";
-        throw e;
-      }
-    });
+  const live = (work) => run(() => sendNow(work));
+
+  async function sendNow(work) {
+    await outbox.flush();
+    if (!navigator.onLine || (await outbox.pending()).length) {
+      const key = navigator.onLine && outbox.failure() === "server" ? "server_stuck" : "need_live";
+      throw Object.assign(new UI.ApiError(0, "network", ""), { key: key });
+    }
+    try {
+      await work();
+    } catch (e) {
+      if (e.network) e.key = "need_live";
+      throw e;
+    }
   }
 
   async function queue(action, body) {
@@ -287,15 +289,23 @@
     let epoch = state.epoch;
     await live(async () => {
       epoch = state.epoch;
-      await syncCase();
-      if (epoch !== state.epoch || !state.info) return;
-      if (!state.info.prompt.done && state.info.status !== "SUBMITTED_SIMULATED") return;
-      const review = await call("GET", "review", undefined, 90000);
-      if (epoch !== state.epoch) return;
-      state.review = review;
-      if (state.otp && state.otp.packet_hash !== review.packet_hash) state.otp = null;
+      await readReview(epoch);
     });
-    // overtaken by a change made while it was loading: ask again
+    reloadIfOvertaken(epoch);
+  }
+
+  async function readReview(epoch) {
+    await syncCase();
+    if (epoch !== state.epoch || !state.info) return;
+    if (!state.info.prompt.done && state.info.status !== "SUBMITTED_SIMULATED") return;
+    const review = await call("GET", "review", undefined, 90000);
+    if (epoch !== state.epoch) return;
+    state.review = review;
+    if (state.otp && state.otp.packet_hash !== review.packet_hash) state.otp = null;
+  }
+
+  // a change made while the review was loading: ask again
+  function reloadIfOvertaken(epoch) {
     if (!state.review && epoch !== state.epoch && state.caseId && (state.screen === "review" || state.screen === "send")) {
       setTimeout(loadReview);
     }
@@ -566,35 +576,45 @@
   }
 
   // otp, approve and submit: whatever goes wrong, what the server now says about the case is what counts.
+  // The buttons stay disabled until that has been read.
   async function decide(work, succeeded) {
-    if (state.busy) return;
-    const caseId = state.caseId;
-    if (await live(work)) return;
-    const error = state.error;
-    if (!error || !caseId || state.caseId !== caseId) return;
-    if (OTP_ERRORS[error.message]) error.key = OTP_ERRORS[error.message];
-    const refused = error.status === 403 || error.status === 409;
-    if (refused) {
-      state.epoch++;
-      state.review = null;
-      state.otp = null;
-    }
-    try {
-      await syncCase();
-    } catch (e) {
-      if (e instanceof UI.Stale) return;
-      if (e.status === 401 || e.status === 404) return abandon();
-      state.stale = true;
-    }
-    if (refused) await loadReview();
-    if (state.caseId !== caseId) return;
-    const done = !refused && succeeded();            // the step went through and only its reply was lost
-    if (done) state.otp = null;
-    state.error = done ? null : error;
-    render();
+    let reloaded = null;
+    await run(async () => {
+      try {
+        await sendNow(work);
+      } catch (error) {
+        if (!(error instanceof UI.ApiError) || error.status === 401) throw error;
+        if (OTP_ERRORS[error.message]) error.key = OTP_ERRORS[error.message];
+        // a mistyped code or a refused resend leaves the code and its form: the code is still good
+        const drop = error.status === 409 || error.code === "consent_required" || DEAD_CODE.includes(error.message);
+        if (drop) {
+          state.epoch++;
+          state.review = null;
+          state.otp = null;
+        }
+        try {
+          await syncCase();
+          if (drop) {
+            reloaded = state.epoch;
+            await readReview(reloaded);
+          }
+        } catch (e) {
+          if (e instanceof UI.Stale || e.status === 401) throw e;
+          if (e.status === 404) return abandon();
+          state.stale = true;                    // read it again when possible; the first error is what to show
+        }
+        if (!drop && succeeded()) {              // the step went through and only its reply was lost
+          state.otp = null;
+          return;
+        }
+        throw error;
+      }
+    });
+    if (reloaded !== null) reloadIfOvertaken(reloaded);
   }
 
   async function requestOtp() {
+    if (!state.review) return;
     await decide(async () => {
       const shown = state.review.packet_hash, epoch = state.epoch;
       const reply = await call("POST", "otp");

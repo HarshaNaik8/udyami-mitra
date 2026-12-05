@@ -124,6 +124,15 @@ const tests = {
     assert.equal(await s.outbox.discard(), null);
   },
 
+  async "clearing forgets why it was stuck"() {
+    const s = setup([reply(503, {})]);
+    await s.outbox.enqueue("dialog", { text: "a" });
+    await s.outbox.flush();
+    assert.equal(s.outbox.failure(), "server");
+    await s.outbox.clear();
+    assert.equal(s.outbox.failure(), null);
+  },
+
   async "keys are random"() {
     const s = setup([]);
     await s.outbox.enqueue("dialog", { text: "x" });

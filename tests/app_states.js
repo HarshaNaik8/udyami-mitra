@@ -75,21 +75,74 @@ const tests = {
     assert.ok(w.app.text().includes(en.approved_now));
   },
 
-  async "a refused code re-reads the case, drops review and code, reloads and keeps the error"() {
-    for (const [status, error, message, shown] of [[403, "forbidden", "wrong code", en.otp_wrong],
+  async "a mistyped code keeps the code and its form"() {
+    const w = world("send");
+    w.hooks["POST approve"] = () => [403, { error: "forbidden", message: "wrong code" }];
+    await settle();
+    await w.app.click("get-otp");
+    const reads = w.app.count("GET", "/c1"), reviews = w.app.count("GET", "/review");
+    await enterOtp(w, "000000");
+    assert.ok(w.app.count("GET", "/c1") > reads);
+    assert.equal(w.app.count("GET", "/review"), reviews);
+    assert.ok(w.app.$("otp") && w.app.text().includes("123456"));
+    assert.ok(!w.app.$("approve").disabled);
+    assert.equal(w.app.$("live").textContent, en.otp_wrong);
+    delete w.hooks["POST approve"];                       // the same code, typed correctly
+    await enterOtp(w);
+    assert.ok(w.app.text().includes(en.approved_now));
+    assert.equal(w.app.count("POST", "/otp"), 1);
+  },
+
+  async "a refused resend keeps the code and its form"() {
+    for (const message of ["too many code requests: try again later", "too many wrong codes: try again later"]) {
+      const w = world("send");
+      await settle();
+      await w.app.click("get-otp");
+      w.hooks["POST otp"] = () => [403, { error: "forbidden", message }];
+      await w.app.click("otp-again");
+      assert.ok(w.app.$("otp") && w.app.text().includes("123456"));
+    }
+  },
+
+  async "a dead code, a conflict or a withdrawn consent drops review and code, reloads and keeps the error"() {
+    for (const [status, error, message, shown] of [
+      [403, "forbidden", "the code has expired", en.otp_expired],
+      [403, "forbidden", "too many attempts: request a new code", en.otp_attempts],
+      [403, "forbidden", "no code is active: request a new one", en.otp_none],
+      [403, "consent_required", "no valid consent for 'share_with_lender'", en.err_consent_required],
       [409, "conflict", "the application changed: read the new review before approving", en.err_conflict]]) {
       const w = world("send");
       w.hooks["POST approve"] = () => [status, { error, message }];
       await settle();
       await w.app.click("get-otp");
-      const reads = w.app.count("GET", "/c1"), reviews = w.app.count("GET", "/review");
-      await enterOtp(w, "000000");
-      assert.ok(w.app.count("GET", "/c1") > reads);
-      assert.equal(w.app.count("GET", "/review"), reviews + 1);
-      assert.equal(w.app.$("otp"), null);
-      assert.ok(w.app.$("get-otp"));
-      assert.ok(w.app.text().includes(shown), w.app.text());
+      const reviews = w.app.count("GET", "/review");
+      await enterOtp(w);
+      assert.equal(w.app.count("GET", "/review"), reviews + 1, message);
+      assert.equal(w.app.$("otp"), null, message);
+      assert.ok(w.app.$("get-otp"), message);
       assert.equal(w.app.$("live").textContent, shown);
+    }
+  },
+
+  async "buttons stay disabled while a failed step is being recovered"() {
+    for (const [status, message, control] of [[409, "changed", "approve"], [403, "wrong code", "otp-again"]]) {
+      const w = world("send");
+      w.hooks["POST approve"] = () => [status, { error: status === 409 ? "conflict" : "forbidden", message }];
+      await settle();
+      await w.app.click("get-otp");
+      const slow = held();
+      w.hooks["GET "] = () => slow.promise.then(() => [200, w.info()]);
+      await enterOtp(w);
+      assert.ok(w.app.$(control).disabled, control);
+      w.app.$(control).fire("click");                     // even a click that gets through does nothing
+      if (w.app.$("get-otp")) w.app.$("get-otp").fire("click");
+      await settle();
+      assert.equal(w.app.count("POST", "/otp"), 1);
+      delete w.hooks["GET "];
+      slow.release();
+      await settle();
+      assert.equal(w.app.document.all().filter((n) => n.attrs.class === "notice bad").length, 1);
+      assert.ok(!w.app.$("otp-again") || !w.app.$("otp-again").disabled);
     }
   },
 
