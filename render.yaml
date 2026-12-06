@@ -1,0 +1,20 @@
+# Render Blueprint for the demo backend. Secrets (LYZR_API_KEY, LYZR_AGENT_*) are set in the Render dashboard, never here.
+services:
+  - type: web
+    name: udyami-mitra
+    runtime: python
+    plan: free
+    buildCommand: "true"
+    startCommand: python3 -m app
+    healthCheckPath: /
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: DEMO_MODE
+        value: "1"
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: DB_PATH
+        value: /tmp/udyami.db
+      - key: CAFE_OPERATOR_PIN
+        generateValue: true
