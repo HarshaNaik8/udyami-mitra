@@ -49,7 +49,8 @@ Lenders spend time on incomplete files. We propose that banks and NBFCs pay for 
 
 ## Links
 
-- GitHub repository: **[push, then paste the URL]**
+- GitHub repository: https://github.com/HarshaNaik8/udyami-mitra
+- Live demo: https://udyami-mitra.netlify.app (Netlify front door; Python backend on Render's free tier, so the first visit after idle can take about a minute; template mode, demo one-time code shown on screen)
 - Demo video: **[record, upload, then paste the URL]**
 - Sources: https://www.pib.gov.in/PressReleasePage.aspx?PRID=2069170 (MUDRA) · https://static.pib.gov.in/WriteReadData/specificdocs/documents/2025/feb/doc202524496501.pdf (PMEGP) · https://www.pmindia.gov.in/en/news_updates/cabinet-approves-continuation-of-stand-up-india-scheme/ (Stand-Up India) · https://sbi.co.in/portal/web/sme/sui (Stand-Up India, age and default conditions only) · https://cgtmse.in/Home/VS/101 (CGTMSE)
 
