@@ -61,7 +61,7 @@ How to create the five agents in Lyzr Agent Studio: [`docs/lyzr_agents.md`](docs
 ## Tests and benchmarks
 
 ```
-python3 -W error -m unittest discover -s tests     # 258 tests; some need node and are skipped without it
+python3 -W error -m unittest discover -s tests     # 272 tests; some need node and are skipped without it
 python3 eval/run_benchmarks.py                     # writes eval/results.json and web/benchmarks.json
 python3 demo.py                                    # command-line run of the core only
 ```
@@ -70,20 +70,21 @@ Results of 6 December 2026 ([`eval/results.json`](eval/results.json)), offline, 
 
 | Benchmark | Result |
 |---|---|
-| Answer parser, 135 short typed test utterances in five languages, some code-mixed | **108 correct (80%)**, 27 not understood (asked again), 0 read as a wrong value |
-| By language | English 74.1%, Hindi 81.5%, Kannada 85.2%, Tamil 85.2%, Telugu 74.1% |
-| Weakest questions | loan amount 66.7%, age 66.7% |
-| Claims naming a known rule, 27,648 profiles | 151,584 of 151,584 (100%), from only 50 distinct claim texts |
-| Claims on conflicting sources that state a number | 0 of 28,608 (2 distinct texts) |
+| Answer parser, 147 short typed test utterances in five languages, some code-mixed | **120 correct (81.6%)**, 27 not understood (asked again), 0 read as a wrong value |
+| Of these, the 135 written before the last fixes | 108 correct (80%), unchanged by the fixes |
+| By language | English 78.1%, Hindi 83.9%, Kannada 85.2%, Tamil 85.2%, Telugu 76.7% |
+| Weakest questions | age 66.7%, village or town 73.3%, gender 73.3% |
+| Claims naming a known rule, 27,648 profiles | 151,904 of 151,904 (100%), from only 51 distinct claim texts |
+| Claims on conflicting sources that state a number | 0 of 27,648 (1 distinct text) |
 | Forbidden code-request, approve and submit attempts blocked | 26 of 26 (a properly approved one goes through) |
 | Risk scorecard on 4,000 synthetic businesses | Brier 0.096; approval parity by gender 0.959, by region 0.984; thin files: women 4.3%, men 1.0% |
 | Review build, no AI, 50 runs on the development laptop | median 3 ms |
 
 How to read these:
 
-- The utterances were composed by an AI coding assistant that had read the parser's code, so they may favour it. Many are single words. They are typed text, not speech from real users, and not native-speaker checked. Expect lower accuracy in the field.
+- The utterances were composed by an AI coding assistant that had read the parser's code, so they may favour it. 12 of them were added together with fixes for known faults (fraction words, odd commas, more negations) and pass by design, so they raise the headline figure. In those, "correct" for a phrase the parser cannot read means it asked again. Many are single words. They are typed text, not speech from real users, and not native-speaker checked. Expect lower accuracy in the field.
 - The main misses are numbers said as words ("two lakh", "अट्ठाईस"), verb forms and endings the word lists lack, and indirect answers ("nothing is pending").
-- "0 wrong values" holds for this set only. Found outside it: "saade 5 lakh" and "sawa 5 lakh" are read as 5,00,000; "5,5 lakh" as 55,00,000; "it wasn't new" and "కొత్తది కాదండి" as New business. The read-back is the protection: nothing is stored until the owner says yes.
+- "0 wrong values" holds for this set only. Found outside it: "less than 5 lakh", "above 5 lakh" and "not 5 lakh" are read as 5,00,000; "it won't be new", "hardly new" and "కొత్తది కాదులెండి" as New business; "wife is a woman" as Female. The read-back is the protection: nothing is stored until the owner says yes.
 - Citation coverage is **enforced by construction** (the matcher cannot create a claim without a known rule ID), so this is a regression check, not a finding. It does not show that the source supports the sentence.
 - The synthetic population draws defaults from the scorecard's own formula, so it is calibrated by construction. It tests the audit harness and says nothing about real borrowers.
 - The safety suite is our own scripted scenarios, not a penetration test.
@@ -146,13 +147,17 @@ All eligibility verdicts, figures and risk scores come from `msme_credit/`. A la
 ## Honest limits
 
 **Rules and scoring**
-- Scheme rules were checked against public sources on **18 November 2026** and must be re-verified before any use. Several are secondary summaries; some conflict.
+- Scheme rules carry their own check date: the Stand-Up India terms of the 11 November 2026 Cabinet decision were checked on **6 December 2026**, all other rules on **18 November 2026**. All must be re-verified before any use. Several are secondary summaries; the CGTMSE coverage percentage conflicts between sources.
+- The Stand-Up India rules cite the pmindia.gov.in release. Automated fetching of that page was refused, so the terms were read from the copy of the same release on narendramodi.in; open the cited link by hand before submitting. The release does not mention the age and loan-default conditions: those still rest on an older secondary (bank) page.
+- The PMEGP subsidy is an estimate that assumes the project cost is about the loan amount.
+- A skipped social category is read back as "Not given" but treated as General, and the PMEGP line then says "General category".
 - Scorecard weights are set by hand, not fitted to any repayment data. Points add up, so a business whose estimated surplus does not cover the instalment can still show "medium risk" (the sample data with a 10 lakh loan does: cover 0.94).
 
 - Credits that are not business income are spotted by words anywhere in the description ("loan", "emi", "self", "salary" and so on), so a sale described as "premium order" would be wrongly left out.
 
 **Language and voice**
 - Hindi, Kannada, Tamil and Telugu texts have **not been reviewed by native speakers**.
+- An amount said with a fraction word ("saade", "sawa", "डेढ़") is asked again, not calculated. Only listed spellings are caught.
 - Server-side texts (claims, risk reasons, memo, document checklist) are **English only**; so is the benchmarks page.
 - Browser speech recognition may send audio to the browser vendor (the screen says the browser's service is used, but it is not a separate consent). It needs a supporting browser such as Chrome, and a network.
 - Voice input and output have **not been tested with a real microphone or device voices**, and there has been **no real phone test**.

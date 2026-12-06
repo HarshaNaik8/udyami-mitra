@@ -1,6 +1,6 @@
 # Demo script (about 4 minutes)
 
-Steps walked through once in a browser pane; not yet rehearsed or timed. Voice input and output have not been tested with a real microphone or device voices, and the QR has not been tried with the real `segno`. Speak the quoted lines in your own words. All data is synthetic.
+Steps walked through once in a browser pane before the last round of fixes, and not repeated in a browser since; not yet rehearsed or timed. Voice input and output have not been tested with a real microphone or device voices, and the QR has not been tried with the real `segno`. Speak the quoted lines in your own words. All data is synthetic.
 
 ## Before you start
 
@@ -32,7 +32,7 @@ Answer, pressing **Yes** after each read-back:
 
 **Bring it back:** run the same command again. Within 15 seconds the badge clears and the read-back "34 years. Is this correct?" appears. Press **Yes**.
 
-Finish: gender `female`, category `OBC`, in default `no`. (The MUDRA Tarun question is asked only above 10 lakh.) Gender and category can be skipped, and are not inputs to the risk score.
+Finish: gender `female`, category `OBC`, instalment unpaid for more than 90 days `no`. (The MUDRA Tarun question is asked only above 10 lakh.) Gender and category can be skipped, and are not inputs to the risk score.
 
 ## 1:25 Consent and statement (20 s)
 
@@ -46,7 +46,8 @@ Leave AI processing off. Press **Next**, then **Use sample data (synthetic)**, t
 ## 1:45 Results and a conflict flag (50 s)
 
 - **MUDRA Tarun** and **PMEGP** (35%, estimate ₹3,50,000) look eligible. Open **Why? Show rules and sources**: rule ID, official or secondary, verification date, link.
-- **Conflict flag:** Stand-Up India and CGTMSE say **"Sources disagree. Confirm with the bank."** "On these points public sources give different figures, so we state no figure."
+- **Conflict flag:** CGTMSE says **"Ask the bank"** and **"Sources disagree. Confirm with the bank."** "Public sources give different guarantee percentages, so we state none."
+- Stand-Up India says **Does not fit**: the loan must be above Rs 10 lakh, and this one is exactly 10 lakh.
 - Cashflow: average ₹1,36,450 a month; instalment ₹36,152; cover 0.94.
 - Risk view: **medium**, with each point shown. Say it honestly: "The estimated surplus does not quite cover this instalment (0.94). The tool does not reject anyone; a bank officer decides. The weights are not yet fitted to real repayment data."
 - The explanation boxes say **built-in template**: no AI model is being used in this run.
@@ -73,7 +74,7 @@ Say: "Approval is tied to this exact application. If the statement or margin cha
 
 Back on the owner tab: **Get my approval code**, enter it, **I approve**, **Send to lender (SIMULATED)**: "No real bank received it." Open **Show activity log**: refused code, cancelled approval, "Log is intact".
 
-If there is time, open `/benchmarks.html`: "80% of 135 short typed test utterances read correctly, the rest asked again; 26 of 26 forbidden code, approve and submit attempts blocked; synthetic data."
+If there is time, open `/benchmarks.html`: "81.6% of 147 short typed test utterances handled correctly, the rest asked again; 26 of 26 forbidden code, approve and submit attempts blocked; synthetic data."
 
 ## If something goes wrong
 

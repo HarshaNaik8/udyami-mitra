@@ -22,7 +22,7 @@ WHAT WE BUILT
 - Conversation: nine questions at most, by voice (the browser's speech service), tap or typing, in five languages. A parsed answer is stored only after the owner confirms it.
 - Consent: separate switches for reading the statement, AI processing, sharing with a lender and Cafe assistance. Consent expires after 24 hours and can be withdrawn.
 - Cashflow: from a CSV statement, excluding loans, refunds, interest, salary and own-account transfers by description, it computes average monthly business inflow, its variation, an indicative instalment and debt-service cover. The assumed margin and loan terms are shown. The raw statement is not stored.
-- Scheme matching: a rule base for MUDRA, PMEGP, Stand-Up India and CGTMSE. Each claim carries rule ID, source link, source type and verification date (18 November 2026). Conflicting rules are never stated as a figure.
+- Scheme matching: a rule base for MUDRA, PMEGP, Stand-Up India and CGTMSE. Each claim carries rule ID, source link, source type and verification date (6 December 2026 for the Stand-Up India terms of the 11 November 2026 Cabinet decision, 18 November 2026 for the rest). Conflicting rules are never stated as a figure. The PMEGP subsidy is an estimate that assumes the project cost is about the loan amount.
 - Risk and memo: a point-by-point scorecard using only debt-service cover, inflow variation and months of history. Gender, social category and region are not inputs. Fewer than three months means "more data needed". The risk view never rejects; its weakest result is "refer to an officer". A draft appraisal memo is labelled as not a credit decision.
 - Approval: only the owner, by one-time code, bound to a hash of the exact application. A change to answers, statement, margin or sharing consent voids it. A hash-chained activity log records what happened, and the owner can delete their data.
 - JanAI Cafe: a code valid for up to 24 hours lets an operator see the application number, loan amount, sector and document checklist and record assisted steps. The operator cannot approve or submit.
@@ -32,11 +32,11 @@ AGENTS
 Five agent roles (voice intake, cashflow explainer, scheme explainer, memo summariser, Cafe guide) with a client for Lyzr Agent Studio. They never compute, decide or approve. Their narration is shown only if it passes a number and wording check, and is labelled. The orchestration is currently our own deterministic code, and the agents have not yet been run against the live Lyzr service.
 
 TECHNOLOGY
-Python standard library server and SQLite; a web app with a service worker and no build step or CDN. One optional package (segno) draws the QR code. 258 automated tests.
+Python standard library server and SQLite; a web app with a service worker and no build step or CDN. One optional package (segno) draws the QR code. 272 automated tests.
 
 MEASURED (offline, synthetic data, 6 December 2026; `eval/results.json`)
-- Answer parser: on 135 short typed test utterances in five languages, some code-mixed, 108 were read correctly (80%); the other 27 were asked again and none in this set was read as a wrong value. By language: English 74.1%, Hindi 81.5%, Kannada 85.2%, Tamil 85.2%, Telugu 74.1%. They were composed by an AI coding assistant that had read the parser and are not users' speech, so they may flatter it.
-- Citations (a regression check; coverage is enforced by construction): 151,584 of 151,584 claims over 27,648 profiles name a known rule, from 50 distinct claim texts; 0 of 28,608 claims on conflicting sources (2 distinct texts) state a number.
+- Answer parser: on 147 short typed test utterances in five languages, some code-mixed, 120 were handled correctly (81.6%); the other 27 were asked again and none in this set was read as a wrong value. By language: English 78.1%, Hindi 83.9%, Kannada 85.2%, Tamil 85.2%, Telugu 76.7%. They were composed by an AI coding assistant that had read the parser and are not users' speech, so they may flatter it. 12 were added with fixes for known faults and pass by design (for a phrase the parser cannot read, asking again counts as correct); on the earlier 135 it is 108 (80%). Wrong readings are known outside this set, for example "less than 5 lakh" is read as 5,00,000; the read-back is the protection.
+- Citations (a regression check; coverage is enforced by construction): 151,904 of 151,904 claims over 27,648 profiles name a known rule, from 51 distinct claim texts; 0 of 27,648 claims on conflicting sources (1 distinct text) state a number.
 - Safety: 26 of 26 scripted forbidden attempts to get a code, approve or submit were refused; a properly approved application went through.
 - Fairness harness (synthetic, calibrated by construction): approval parity 0.959 by gender and 0.984 by region; women had more thin files (4.3% against 1.0%), which are asked for more data rather than rejected. This is not evidence about real borrowers.
 - Review build time without AI: median 3 ms on a development laptop.
@@ -51,7 +51,7 @@ Lenders spend time on incomplete files. We propose that banks and NBFCs pay for 
 
 - GitHub repository: **[push, then paste the URL]**
 - Demo video: **[record, upload, then paste the URL]**
-- Sources: https://www.pib.gov.in/PressReleasePage.aspx?PRID=2069170 (MUDRA) · https://static.pib.gov.in/WriteReadData/specificdocs/documents/2025/feb/doc202524496501.pdf (PMEGP) · https://sbi.co.in/portal/web/sme/sui (Stand-Up India) · https://cgtmse.in/Home/VS/101 (CGTMSE)
+- Sources: https://www.pib.gov.in/PressReleasePage.aspx?PRID=2069170 (MUDRA) · https://static.pib.gov.in/WriteReadData/specificdocs/documents/2025/feb/doc202524496501.pdf (PMEGP) · https://www.pmindia.gov.in/en/news_updates/cabinet-approves-continuation-of-stand-up-india-scheme/ (Stand-Up India) · https://sbi.co.in/portal/web/sme/sui (Stand-Up India, age and default conditions only) · https://cgtmse.in/Home/VS/101 (CGTMSE)
 
 ## Team to-dos
 
@@ -61,6 +61,7 @@ Lenders spend time on incomplete files. We propose that banks and NBFCs pay for 
 - [ ] Test on a real Android phone with Chrome, including voice. The phone needs HTTPS or localhost; one option is USB debugging with `adb reverse tcp:8000 tcp:8000` (not tried by us).
 - [ ] Native-speaker review of Hindi, Kannada, Tamil and Telugu texts and of the test utterances; collect some from real speakers and report those results separately.
 - [ ] Re-verify every scheme rule against current official sources, **including whether each scheme is still open for new applications**.
+- [ ] Open the cited Stand-Up India link in a browser and check it matches the app (it refused automated fetching; the terms were read from the copy on narendramodi.in). Find an official source for the age and default conditions.
 - [ ] Check the older pitch deck and form text: remove or mark as planned anything not in this prototype (for example WhatsApp/SMS fallback, hand-ledger input, voice-PIN approval, identity-document consent, low-end phone support), and correct test counts and dates.
 - [ ] Record the demo video ([`DEMO_SCRIPT.md`](DEMO_SCRIPT.md)).
 - [ ] Push the code to GitHub; check that no `.env`, database or key is included.
