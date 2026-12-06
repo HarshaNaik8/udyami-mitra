@@ -184,6 +184,8 @@ class CaseService:
     def _drop_financial(self, case, actor, reason):
         if case["analysis"] is None and case["review"] is None:
             return
+        if case["analysis"] is not None and case["status"] != SUBMITTED:
+            case["cafe_steps"] = 0
         case["analysis"] = None
         self._invalidate(case, actor, reason)
         self.store.delete_financial_idempotency(case["case_id"])
@@ -200,6 +202,8 @@ class CaseService:
         if (state["pending"] or (stored and before["pending"]) or {}).get("proposed_by"):
             detail["proposed_by"] = "ai"                      # proposed, or confirmed by this turn
         self._audit(case["case_id"]).add(owner, "DIALOG_UPDATED", detail)
+        if stored:
+            case["cafe_steps"] = 0                            # the operator assisted with different answers
         if stored or state["done"] != before["done"]:
             self._invalidate(case, owner, "answers_changed")
         else:
@@ -326,6 +330,8 @@ class CaseService:
             _check_statement(csv_text)
             rows = cashflow.parse_statement(csv_text, self._consents(case_id))
             analysis = cashflow.analyse(rows, margin_pct=margin_pct)
+            if analysis != case["analysis"]:
+                case["cafe_steps"] = 0
             case["analysis"] = analysis
             self._invalidate(case, f"owner:{case_id}", "statement_changed")
             self._audit(case_id).add(f"owner:{case_id}", "STATEMENT_ANALYSED",

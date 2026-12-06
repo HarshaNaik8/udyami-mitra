@@ -27,6 +27,15 @@ YES = ("yes", "yeah", "yep", "ok", "okay", "correct", "right", "haan", "haa", "h
        "avunu", "sare", "అవును", "సరే")
 NO = ("no", "nope", "not", "wrong", "nahi", "nahin", "नहीं", "गलत", "illa", "alla", "beda", "ಇಲ್ಲ", "ಅಲ್ಲ", "ಬೇಡ", "ತಪ್ಪು",
       "illai", "இல்லை", "இல்ல", "வேண்டாம்", "தவறு", "kaadu", "kadu", "ledu", "vaddu", "కాదు", "లేదు", "వద్దు", "తప్పు")
+# Fraction words ("saade 5 lakh" is 5.5 lakh). The parser does not compute them: an amount said with one is asked again.
+FRACTIONS = ("sawa", "sava", "saade", "saadhe", "sade", "sadhe", "saadhey", "sadhey", "saarhe", "sarhe", "paune", "pauna",
+             "paun", "dedh", "derh", "dhai", "dhaai", "adhai",
+             "aadha", "adha", "half", "quarter",
+             "सवा", "साढ़े", "साढे", "पौने", "पौना", "डेढ़", "डेढ", "ढाई", "अढ़ाई", "आधा",
+             "ಅರ್ಧ", "ಕಾಲು", "ಮುಕ್ಕಾಲು", "அரை", "கால்", "முக்கால்", "అర", "పావు", "ముప్పావు")
+HALF_ENDING = "న్నర"                  # Telugu "and a half", joined to the word: "లక్షన్నర"
+# "5,00,000" (Indian) or "500,000" (Western); any other comma between digits is not understood
+GROUPED = re.compile(r"\d{1,2}(?:,\d{2})*,\d{3}|\d{1,3}(?:,\d{3})+")
 NEW = ("new", "naya", "नया", "hosa", "ಹೊಸ", "pudhu", "புதிய", "kotta", "కొత్త")
 
 
@@ -55,8 +64,17 @@ def unit_scale(unit: str) -> int:
 
 
 def parse_amount(text: str):
-    """Rupees from "5 lakh", "₹5,00,000", "1 lakh 50 thousand". Several unrelated numbers -> None."""
-    t = re.sub(r"(?<=\d),(?=\d)", "", normalise(text))
+    """Rupees from "5 lakh", "₹5,00,000", "1 lakh 50 thousand".
+
+    Several unrelated numbers, a fraction word or a comma that is not digit grouping ("5,5") -> None.
+    """
+    t = normalise(text)
+    words = set(tokens(re.sub(r"\d", " ", t)))
+    if words & _words(FRACTIONS) or any(w.endswith(normalise(HALF_ENDING)) for w in words):
+        return None
+    if any(not GROUPED.fullmatch(n) for n in re.findall(r"\d+(?:,\d+)+", t)):
+        return None
+    t = re.sub(r"(?<=\d),(?=\d)", "", t)
     found = list(re.finditer(r"(\d+(?:\.\d+)?|(?<![\w.])\.\d+)\s*([^\s\d,;]*)", t))
     if not found: return None
     pairs = [(float(m[1]), unit_scale(m[2])) for m in found]

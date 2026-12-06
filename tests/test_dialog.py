@@ -390,6 +390,55 @@ class ReviewRound1(unittest.TestCase):
         self.assertEqual(intake.parse_amount("no, 6 lakh"), 600_000)
 
 
+class FinalReview(unittest.TestCase):
+    def test_fraction_words_are_asked_again(self):
+        for text in ("saade 5 lakh", "sade 5 lakh", "साढ़े 5 लाख", "sawa 5 lakh", "सवा 5 लाख", "paune 2 lakh", "पौने 2 लाख",
+                     "dedh 1 lakh", "डेढ़ 1 लाख", "dhai 2 lakh", "ढाई 2 लाख", "saade5 lakh", "5 lakh and a half",
+                     "5 ಲಕ್ಷ ಅರ್ಧ", "5 லட்சம் அரை", "5 లక్షల అర", "5 లక్షన్నర"):
+            self.assertIsNone(intake.parse_amount(text), text)
+            self.assertEqual(dialog.turn(at("loan_needed"), text)[1]["type"], "retry", text)
+        # words that only look similar
+        self.assertEqual(intake.parse_amount("5 ಲಕ್ಷ ವರೆಗೆ"), 500_000)
+        self.assertEqual(intake.parse_amount("5 savira"), 5000)
+
+    def test_only_real_digit_grouping(self):
+        for text in ("5,5 lakh", "2,50 thousand", "50,00", "1,000,00", "5,0000", "12,3456"):
+            self.assertIsNone(intake.parse_amount(text), text)
+        for text, value in (("5,00,000", 500_000), ("500,000", 500_000), ("1,00,00,000", 10_000_000),
+                            ("10,000,000", 10_000_000), ("Rs 75,000.", 75_000), ("1,500 thousand", 1_500_000)):
+            self.assertEqual(intake.parse_amount(text), value, text)
+
+    def test_more_negators(self):
+        for text in ("it wasn't new", "it wasnt new", "we weren't new", "werent new", "didn't start new", "didnt new",
+                     "it doesn't look new", "doesnt new", "hasn't been new", "hasnt new", "haven't any new", "havent new",
+                     "కొత్తది కాదండి", "కొత్తది లేదండి", "kotta kaadandi", "kotta ledandi"):
+            s, r = dialog.turn(at("greenfield"), text)
+            self.assertEqual((r["type"], s["pending"]), ("retry", None), text)
+
+    def test_default_question_is_about_missed_instalments(self):
+        texts = dialog.QUESTIONS["in_default"]
+        for lang, text in texts.items():
+            self.assertIn("90", text, lang)
+        self.assertNotIn("बकाया", texts["hi"])
+        self.assertNotIn("ಬಾಕಿ", texts["kn"])
+
+    def test_skipped_category_reads_back_as_not_given(self):
+        for lang, skip, shown in (("en", "skip", "Not given"), ("hi", "छोड़ें", "नहीं बताया"), ("kn", "ಬಿಡಿ", "ತಿಳಿಸಿಲ್ಲ"),
+                                  ("ta", "தவிர்", "தெரிவிக்கவில்லை"), ("te", "వదిలేయి", "చెప్పలేదు")):
+            s, r = dialog.turn(at("category", lang=lang), skip)
+            self.assertTrue(r["text"].startswith(shown), r["text"])
+            self.assertEqual(dialog.prompt(s)["text"], r["text"])          # also after a reload
+            self.assertEqual(s["pending"]["value"], "GENERAL")
+        s, _ = say(at("category"), "skip", "yes")
+        self.assertEqual(s["answers"]["category"], "GENERAL")
+        self.assertTrue(dialog.turn(at("category"), "general")[1]["text"].startswith("General"))
+        pending, _ = say(at("category"), "skip")
+        self.assertTrue(dialog.turn(pending, "general")[1]["text"].startswith("General"))
+        self.assertTrue(dialog.turn(pending, "no, skip")[1]["text"].startswith("Not given"))
+        pending, _ = say(at("category"), "obc")
+        self.assertTrue(dialog.turn(pending, "no, skip")[1]["text"].startswith("Not given"))
+
+
 class Json(unittest.TestCase):
     def test_round_trip_mid_flow(self):
         s = dialog.new_state("ta")

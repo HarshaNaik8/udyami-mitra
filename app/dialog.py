@@ -62,11 +62,11 @@ QUESTIONS = {
         "நீங்கள் முன்பு முத்ரா தருண் கடன் வாங்கி முழுமையாகத் திருப்பிச் செலுத்தியுள்ளீர்களா?",
         "మీరు ఇంతకు ముందు ముద్రా తరుణ్ రుణం తీసుకుని పూర్తిగా తిరిగి చెల్లించారా?"),
     "in_default": _t(
-        "Are you currently in default on any bank loan?",
-        "क्या अभी आपका कोई बैंक ऋण बकाया (डिफ़ॉल्ट) में है?",
-        "ಈಗ ನಿಮ್ಮ ಯಾವುದಾದರೂ ಬ್ಯಾಂಕ್ ಸಾಲ ಬಾಕಿ (ಡೀಫಾಲ್ಟ್) ಆಗಿದೆಯೇ?",
-        "தற்போது ஏதேனும் வங்கிக் கடனைச் செலுத்தத் தவறியுள்ளீர்களா?",
-        "ప్రస్తుతం మీ బ్యాంకు రుణం ఏదైనా ఎగవేత (డిఫాల్ట్)లో ఉందా?"),
+        "Do you have any bank loan instalment unpaid for more than 90 days?",
+        "क्या आपके किसी बैंक ऋण की कोई किस्त 90 दिन से अधिक समय से नहीं भरी गई है?",
+        "ನಿಮ್ಮ ಯಾವುದಾದರೂ ಬ್ಯಾಂಕ್ ಸಾಲದ ಕಂತನ್ನು 90 ದಿನಗಳಿಗಿಂತ ಹೆಚ್ಚು ಕಾಲ ಕಟ್ಟದೆ ಬಿಟ್ಟಿದ್ದೀರಾ?",
+        "ஏதேனும் வங்கிக் கடனின் தவணையை 90 நாட்களுக்கு மேலாகச் செலுத்தாமல் வைத்துள்ளீர்களா?",
+        "మీ బ్యాంకు రుణ వాయిదా ఏదైనా 90 రోజులకు మించి చెల్లించకుండా ఉందా?"),
 }
 
 YESNO_LABELS = {True: _t("Yes", "हाँ", "ಹೌದು", "ஆம்", "అవును"), False: _t("No", "नहीं", "ಇಲ್ಲ", "இல்லை", "కాదు")}
@@ -124,8 +124,9 @@ SKIP_WORDS = ("skip|chodo|chhodo|chod do|छोड़ें|छोड़ दो|
 
 # A choice is not selected if one of these is said outside the matched phrase ("not new", "hosa alla").
 NEGATORS = set(tokens(
-    "not no nope never isn aren don isnt arent dont nahi nahin nai mat नहीं नही ना मत illa alla beda ಇಲ್ಲ ಅಲ್ಲ ಬೇಡ "
-    "illai இல்லை இல்ல அல்ல வேண்டாம் kaadu kadu ledu vaddu కాదు లేదు వద్దు"))
+    "not no nope never isn aren don isnt arent dont wasn weren didn doesn hasn haven wasnt werent didnt doesnt hasnt havent "
+    "nahi nahin nai mat नहीं नही ना मत illa alla beda ಇಲ್ಲ ಅಲ್ಲ ಬೇಡ "
+    "illai இல்லை இல்ல அல்ல வேண்டாம் kaadu kadu ledu vaddu kaadandi ledandi కాదు లేదు వద్దు కాదండి లేదండి"))
 # "no, city" while a read-back is pending: the leading "no" rejects the old value, the rest is the correction.
 LEADING_NO = re.compile(r"\s*(?:%s)\s*[,.;:!।]" % "|".join(
     normalise(w) for w in "no nope nahi nahin नहीं illa alla ಇಲ್ಲ ಅಲ್ಲ illai இல்லை kaadu ledu కాదు లేదు".split()))
@@ -135,6 +136,9 @@ FILLERS = set(tokens(
 VALUE_WORDS = set(tokens(
     "i am my age rs rupees rupee रुपये रुपए ರೂಪಾಯಿ ரூபாய் రూపాయలు years year old साल वर्ष ವರ್ಷ வயது సంవత్సరాలు " + " ".join(AND)))
 CONFIRM_WORDS = set(tokens(" ".join(YES))) | FILLERS
+
+# a skipped category is stored as GENERAL (no special-category benefit) but read back as what the owner did
+NOT_GIVEN = _t("Not given", "नहीं बताया", "ತಿಳಿಸಿಲ್ಲ", "தெரிவிக்கவில்லை", "చెప్పలేదు")
 
 CONFIRM = _t("{v}. Is this correct?", "{v}। क्या यह सही है?", "{v}. ಇದು ಸರಿಯೇ?", "{v}. இது சரியா?", "{v}. ఇది సరైనదేనా?")
 YEARS = _t("{v} years", "{v} साल", "{v} ವರ್ಷ", "{v} வயது", "{v} సంవత్సరాలు")
@@ -234,7 +238,8 @@ def _shown(field, value, lang) -> str:
 
 def _readback_text(state) -> str:
     lang, p = state["lang"], state["pending"]
-    return CONFIRM[lang].format(v=_shown(p["field"], p["value"], lang))
+    shown = NOT_GIVEN[lang] if p.get("skipped") else _shown(p["field"], p["value"], lang)
+    return CONFIRM[lang].format(v=shown)
 
 
 def _reply(kind, text, field=None, options=()):
@@ -314,6 +319,13 @@ def _parse_choice(field, text):
     return values.pop() if len(values) == 1 else None
 
 
+def _pending(field, value, text) -> dict:
+    pending = {"field": field, "value": value}
+    if field == "category" and value == SKIP_VALUE[field] and _spans(tokens(text), SKIP_WORDS.split("|")):
+        pending["skipped"] = True
+    return pending
+
+
 def _parse(field, text):
     """The value spoken for `field`, or None if it is missing, ambiguous or out of range."""
     if field in SKIP_VALUE:
@@ -368,7 +380,7 @@ def turn(state, text: str):
         value = _parse(field, text)
         if value is None:
             return state, _retry(state)
-        state["pending"] = {"field": field, "value": value}
+        state["pending"] = _pending(field, value, text)
         return state, _readback(state)
 
     # For a yes/no field, "yes"/"no" can only mean confirm/reject.
@@ -378,7 +390,7 @@ def turn(state, text: str):
         value = _parse(field, normalise(text)[lead.end():] if lead else text)
     confirmed = (value is None or value == pending["value"]) and _is_confirmation(field, pending["value"], text)
     if value is not None and not confirmed:
-        state["pending"] = {"field": field, "value": value}          # the owner corrects themselves
+        state["pending"] = _pending(field, value, text)             # the owner corrects themselves
         return state, _readback(state)
     if value is None and FIELDS[field] in ("amount", "number") and re.search(r"\d", text):
         return state, _retry(state)                                  # never act on an unreadable number

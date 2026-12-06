@@ -1,29 +1,29 @@
 {
  "label": "SYNTHETIC data, offline, no AI model",
  "generated_on": "2026-12-06",
- "rules_verified_on": "2026-11-18",
+ "rules_verified_on": "2026-11-18 and 2026-12-06",
  "parser": {
   "overall": {
-   "total": 135,
-   "correct": 108,
+   "total": 147,
+   "correct": 120,
    "not_understood": 27,
    "wrong_value": 0,
-   "accuracy_pct": 80.0
+   "accuracy_pct": 81.6
   },
   "by_lang": {
    "en": {
-    "total": 27,
-    "correct": 20,
+    "total": 32,
+    "correct": 25,
     "not_understood": 7,
     "wrong_value": 0,
-    "accuracy_pct": 74.1
+    "accuracy_pct": 78.1
    },
    "hi": {
-    "total": 27,
-    "correct": 22,
+    "total": 31,
+    "correct": 26,
     "not_understood": 5,
     "wrong_value": 0,
-    "accuracy_pct": 81.5
+    "accuracy_pct": 83.9
    },
    "kn": {
     "total": 27,
@@ -40,11 +40,11 @@
     "accuracy_pct": 85.2
    },
    "te": {
-    "total": 27,
-    "correct": 20,
+    "total": 30,
+    "correct": 23,
     "not_understood": 7,
     "wrong_value": 0,
-    "accuracy_pct": 74.1
+    "accuracy_pct": 76.7
    }
   },
   "by_field": {
@@ -56,18 +56,18 @@
     "accuracy_pct": 93.3
    },
    "loan_needed": {
-    "total": 15,
-    "correct": 10,
+    "total": 23,
+    "correct": 18,
     "not_understood": 5,
     "wrong_value": 0,
-    "accuracy_pct": 66.7
+    "accuracy_pct": 78.3
    },
    "greenfield": {
-    "total": 15,
-    "correct": 11,
+    "total": 19,
+    "correct": 15,
     "not_understood": 4,
     "wrong_value": 0,
-    "accuracy_pct": 73.3
+    "accuracy_pct": 78.9
    },
    "location": {
     "total": 15,
@@ -330,16 +330,16 @@
     "outcome": "not_understood"
    }
   ],
-  "note": "135 short typed test utterances in five languages, some code-mixed, composed by an AI coding assistant that had read the parser's code, so they may favour it. Not recordings of real users, not reviewed by native speakers, no speech recognition involved. A parsed value is always read back and stored only after the owner says yes."
+  "note": "147 short typed test utterances in five languages, some code-mixed, composed by an AI coding assistant that had read the parser's code, so they may favour it. Not recordings of real users, not reviewed by native speakers, no speech recognition involved. A parsed value is always read back and stored only after the owner says yes."
  },
  "citations": {
   "profiles": 27648,
-  "claims": 151584,
-  "distinct_claim_texts": 50,
-  "cited_claims": 151584,
+  "claims": 151904,
+  "distinct_claim_texts": 51,
+  "cited_claims": 151904,
   "cited_pct": 100.0,
-  "conflict_claims": 28608,
-  "distinct_conflict_claim_texts": 2,
+  "conflict_claims": 27648,
+  "distinct_conflict_claim_texts": 1,
   "conflict_claims_with_a_number": 0,
   "note": "A regression check: coverage is enforced by construction, since the matcher cannot create a claim without a known rule id. The totals repeat the same few texts across profiles. It checks that every claim names rule ids that exist and have a source link, not that the source says what the rule says. A claim citing a CONFLICT rule is counted as stating a number if its text has any numeral or % sign (number words are not checked). Matcher claims only, not the optional AI narration."
  },
@@ -581,8 +581,8 @@
  "latency": {
   "runs": 50,
   "llm": false,
-  "median_ms": 3.0,
-  "max_ms": 3.3,
+  "median_ms": 2.89,
+  "max_ms": 3.53,
   "python": "3.14.4",
   "system": "Linux",
   "note": "In-process call on the development machine: no HTTP, no network, not a phone. The database is on the disk the results are written to. Varies from run to run."

@@ -137,5 +137,17 @@
 {"lang":"te","field":"prior_tarun_repaid","text":"తెలియదు","expected":null},
 {"lang":"te","field":"in_default","text":"లేదు","expected":false},
 {"lang":"te","field":"in_default","text":"ఏ బాకీ లేదు","expected":false},
-{"lang":"te","field":"in_default","text":"avunu undi","expected":true}
+{"lang":"te","field":"in_default","text":"avunu undi","expected":true},
+ {"lang": "hi", "field": "loan_needed", "text": "saade 5 lakh", "expected": null},
+ {"lang": "hi", "field": "loan_needed", "text": "sawa 5 lakh", "expected": null},
+ {"lang": "hi", "field": "loan_needed", "text": "साढ़े 5 लाख", "expected": null},
+ {"lang": "hi", "field": "loan_needed", "text": "पौने 2 लाख", "expected": null},
+ {"lang": "te", "field": "loan_needed", "text": "5 లక్షన్నర", "expected": null},
+ {"lang": "en", "field": "loan_needed", "text": "5,5 lakh", "expected": null},
+ {"lang": "en", "field": "loan_needed", "text": "5,00,000", "expected": 500000},
+ {"lang": "en", "field": "loan_needed", "text": "500,000", "expected": 500000},
+ {"lang": "en", "field": "greenfield", "text": "it wasn't new", "expected": null},
+ {"lang": "en", "field": "greenfield", "text": "we didnt start anything new", "expected": null},
+ {"lang": "te", "field": "greenfield", "text": "కొత్తది కాదండి", "expected": null},
+ {"lang": "te", "field": "greenfield", "text": "kotta ledandi", "expected": null}
 ]

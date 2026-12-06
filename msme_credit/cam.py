@@ -1,6 +1,7 @@
 """Explainable Credit Appraisal Memo + JanAI Cafe submission bridge packet."""
 import hashlib, json, base64
 from .consent import packet_hash
+from .matcher import rupees
 
 DOC_CHECKLIST = ["Udyam registration (if any)", "Identity proof (verified at Cafe, number not stored)",
                  "Address proof", "12-month UPI/bank statement (consented export)", "Quotation for assets/stock",
@@ -11,11 +12,11 @@ def build_cam(profile, analysis, dscr_info, risk, matches, fairness_note="Gender
     L = ["# Credit Appraisal Memo (AI-prepared draft)",
          "> Prepared for branch-officer review. Not a credit decision. Eligibility claims cite sources and show `verified_on`.", "",
          "## Applicant (minimised)", f"- Sector: {profile.sector}; location: {profile.location}; greenfield: {profile.greenfield}",
-         f"- Requested: Rs {profile.loan_needed:,}", "", "## Verified cashflow (consented)",
-         f"- Months analysed: {analysis['months']}; average monthly business inflow: Rs {analysis['avg_monthly_inflow']:,}",
-         f"- Inflow variation (CV): {analysis['inflow_cv']}; non-business credits excluded: Rs {analysis['excluded_non_business_credits']:,}",
+         f"- Requested: Rs {rupees(profile.loan_needed)}", "", "## Verified cashflow (consented)",
+         f"- Months analysed: {analysis['months']}; average monthly business inflow: Rs {rupees(analysis['avg_monthly_inflow'])}",
+         f"- Inflow variation (CV): {analysis['inflow_cv']}; non-business credits excluded: Rs {rupees(analysis['excluded_non_business_credits'])}",
          f"- Assumed operating margin: {analysis['margin_pct_assumed']}% (owner-declared/sector default)",
-         f"- Indicative EMI: Rs {dscr_info['emi']:,}; debt-service cover: {dscr_info['dscr']}", "",
+         f"- Indicative EMI: Rs {rupees(dscr_info['emi'])}; debt-service cover: {dscr_info['dscr']}", "",
          "## Risk view (explainable)", f"- Band: **{risk['band']}**" + (f", PD estimate {risk['pd']}" if risk['pd'] is not None else "")]
     L += [f"  - {r}" for r in risk["reasons"]]
     L += ["", "## Scheme options with citations"]

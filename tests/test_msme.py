@@ -37,7 +37,6 @@ class Matcher(unittest.TestCase):
 
     def test_conflicts_never_stated_as_fact(self):
         m = {x["scheme"]: x for x in matcher.match(prof(loan_needed=2_000_000))}
-        self.assertEqual(m["Stand-Up India"]["verdict"], "CHECK_WITH_BANK")
         self.assertEqual(m["CGTMSE"]["verdict"], "CHECK_WITH_BANK")
         flags = [ct["status"] for c in m["CGTMSE"]["claims"] for ct in c.cites]
         self.assertIn("CONFLICT", flags)
@@ -47,6 +46,55 @@ class Matcher(unittest.TestCase):
     def test_sui_not_for_general_male(self):
         m = {x["scheme"]: x for x in matcher.match(prof(gender="MALE", category="GENERAL"))}
         self.assertEqual(m["Stand-Up India"]["verdict"], "NOT_ELIGIBLE")
+
+
+class StandUpIndia(unittest.TestCase):
+    URL = "https://www.pmindia.gov.in/en/news_updates/cabinet-approves-continuation-of-stand-up-india-scheme/"
+
+    def sui(self, **kw):
+        return {x["scheme"]: x for x in matcher.match(prof(**kw))}["Stand-Up India"]
+
+    def test_loan_band_is_above_ten_lakh_up_to_one_crore(self):
+        for loan, verdict in ((1_000_000, "NOT_ELIGIBLE"), (1_000_001, "ELIGIBLE"), (10_000_000, "ELIGIBLE"),
+                              (10_000_001, "NOT_ELIGIBLE")):
+            self.assertEqual(self.sui(loan_needed=loan)["verdict"], verdict, loan)
+
+    def test_no_conflict_and_borrower_share_is_left_to_the_branch(self):
+        claims = self.sui(loan_needed=2_000_000)["claims"]
+        cites = {c["rule"]: c for claim in claims for c in claim.cites}
+        self.assertEqual(set(cites), {"SUI-1", "SUI-2", "SUI-3", "SUI-4", "SUI-5"})
+        self.assertEqual({c["status"] for c in cites.values()}, {"VERIFIED"})
+        said = " ".join(c.text for c in claims)
+        for words in ("up to 85% of project cost", "your own share", "85% of the loan", "0.50%"):
+            self.assertIn(words, said)
+        self.assertNotRegex(said, r"inconsistent|disagree")
+
+    def test_official_source_and_per_rule_date(self):
+        for rule_id in ("SUI-1", "SUI-2", "SUI-3", "SUI-4"):
+            cite = rules.cite(rule_id)
+            self.assertEqual((cite["source"], cite["type"], cite["status"], cite["verified_on"]),
+                             (self.URL, "OFFICIAL", "VERIFIED", "2026-12-06"), rule_id)
+        # age and default are not in the Cabinet release: they keep their own source and date
+        cite = rules.cite("SUI-5")
+        self.assertEqual((cite["type"], cite["verified_on"]), ("SECONDARY", "2026-11-18"))
+        for rule_id in ("MUDRA-1", "PMEGP-1", "CGT-1", "CGT-2"):
+            self.assertEqual(rules.cite(rule_id)["verified_on"], "2026-11-18")
+
+    def test_the_guarantee_is_not_mixed_into_cgtmse(self):
+        m = {x["scheme"]: x for x in matcher.match(prof(loan_needed=2_000_000))}
+        self.assertEqual({c["rule"] for claim in m["CGTMSE"]["claims"] for c in claim.cites}, {"CGT-1", "CGT-2"})
+
+
+class ClaimTexts(unittest.TestCase):
+    def test_indian_grouping(self):
+        m = {x["scheme"]: x for x in matcher.match(prof(loan_needed=800_000))}
+        said = " ".join(c.text for c in m["PMEGP"]["claims"])
+        self.assertIn("Rs 50,00,000", said)
+        self.assertIn("Rs 2,80,000", said)
+
+    def test_subsidy_says_what_it_assumes(self):
+        m = {x["scheme"]: x for x in matcher.match(prof())}
+        self.assertIn("estimate assuming the project cost is about the loan amount", m["PMEGP"]["claims"][1].text)
 
 
 class Cashflow(unittest.TestCase):

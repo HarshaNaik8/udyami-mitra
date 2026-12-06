@@ -69,7 +69,7 @@ def parser_benchmark():
             "by_lang": {k: _score([r for r in rows if r["lang"] == k]) for k in dialog.LANGS},
             "by_field": {k: _score([r for r in rows if r["field"] == k]) for k in dialog.FIELDS},
             "failures": [r for r in rows if r["outcome"] != "correct"],
-            "note": "135 short typed test utterances in five languages, some code-mixed, composed by an AI coding "
+            "note": f"{len(rows)} short typed test utterances in five languages, some code-mixed, composed by an AI coding "
                     "assistant that had read the parser's code, so they may favour it. Not recordings of real users, "
                     "not reviewed by native speakers, no speech recognition involved. A parsed value is always read "
                     "back and stored only after the owner says yes."}
@@ -438,7 +438,7 @@ def latency_benchmark(folder):
 
 def run(folder) -> dict:
     return {"label": "SYNTHETIC data, offline, no AI model", "generated_on": date.today().isoformat(),
-            "rules_verified_on": rules.VERIFIED_ON, "parser": parser_benchmark(), "citations": citation_benchmark(),
+            "rules_verified_on": " and ".join(sorted({r.verified_on for r in rules.RULES.values()})), "parser": parser_benchmark(), "citations": citation_benchmark(),
             "safety": safety_benchmark(), "risk": risk_benchmark(), "latency": latency_benchmark(folder)}
 
 

@@ -80,10 +80,10 @@
   }
 
   function codeForm() {
-    const [code, codeBox] = field("code", "enter_code", { type: "text", maxlength: "8", class: "code", autocapitalize: "characters" });
+    const [code, codeBox] = field("code", "enter_code", { type: "text", maxlength: "20", class: "code", autocapitalize: "characters" });
     return el("form", { class: "card stack", onsubmit: (event) => {
       event.preventDefault();
-      state.code = code.value.trim().toUpperCase();
+      state.code = code.value.replace(/[\s-]+/g, "").toUpperCase();   // codes are often copied with gaps
       run(async () => {
         const { guide, guide_source: source, ...view } = await request("GET", ticketPath(), { token: state.token, timeout: 60000 });
         Object.assign(state, { view: view, guide: guide, guideSource: source });

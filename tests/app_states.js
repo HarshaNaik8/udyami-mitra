@@ -280,6 +280,10 @@ const tests = {
     assert.equal(cafe.$("live").textContent, en.err_forbidden);
 
     open = () => [404, { error: "not_found", message: "no such Cafe code" }];
+    cafe.$("code").value = " abcd-23 45 ";
+    await cafe.click("open");
+    assert.ok(cafe.requests.at(-1).url.endsWith("/tickets/ABCD2345"), cafe.requests.at(-1).url);
+    assert.ok(Number(cafe.$("code").getAttribute("maxlength")) >= 16);      // the separators must fit in the box
     await lookUp();
     assert.equal(cafe.$("code").value, "");
 

@@ -2,12 +2,14 @@
 
 source_type: OFFICIAL (government document), SECONDARY (bank/news summary of official text),
 status: VERIFIED | CONFLICT (sources disagree -> never shown as fact; routed to human/bank to confirm).
-Rules were checked against public sources on 2026-11-18; they must be re-verified before every release
-(`verified_on` is surfaced in every output).
+Each rule carries the date it was last checked against public sources (`verified_on`, surfaced in every output):
+2026-12-06 for the Stand-Up India terms of the 11 November 2026 Cabinet decision, 2026-11-18 for the rest.
+Rules must be re-verified before every release.
 """
 from dataclasses import dataclass
 
-VERIFIED_ON = "2026-11-18"
+VERIFIED_ON = "2026-11-18"          # default; a rule checked on another day says so
+SUI_CHECKED_ON = "2026-12-06"
 
 
 @dataclass(frozen=True)
@@ -19,11 +21,13 @@ class Rule:
     source_type: str
     status: str = "VERIFIED"
     note: str = ""
+    verified_on: str = VERIFIED_ON
 
 
 _PIB_MUDRA = "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2069170"
 _PIB_PMEGP = "https://static.pib.gov.in/WriteReadData/specificdocs/documents/2025/feb/doc202524496501.pdf"
 _SBI_SUI = "https://sbi.co.in/portal/web/sme/sui"
+_PMO_SUI = "https://www.pmindia.gov.in/en/news_updates/cabinet-approves-continuation-of-stand-up-india-scheme/"
 _CGTMSE = "https://cgtmse.in/Home/VS/101"
 
 RULES = {r.id: r for r in [
@@ -35,10 +39,13 @@ RULES = {r.id: r for r in [
     Rule("PMEGP-3", "PMEGP", "Subsidy on project cost, Special category: 25% urban, 35% rural; beneficiary contribution 5%.", _PIB_PMEGP, "OFFICIAL",
          note="Special category includes SC/ST/OBC/minority/women/ex-servicemen/PwD/NER-hill-border (list to be re-checked against current guidelines)."),
     Rule("PMEGP-4", "PMEGP", "Applicant must be 18 or older; PMEGP funds new units (a second loan for upgradation has separate caps).", _PIB_PMEGP, "SECONDARY"),
-    Rule("SUI-1", "Stand-Up India", "Borrower must be SC/ST and/or woman, aged 18+, with a greenfield (first-time) enterprise; not in default to any bank.", _SBI_SUI, "SECONDARY"),
-    Rule("SUI-2", "Stand-Up India", "Composite loan (term loan + working capital) between Rs 10 lakh and Rs 1 crore.", _SBI_SUI, "SECONDARY"),
-    Rule("SUI-3", "Stand-Up India", "Promoter margin: sources disagree (15% vs 25%).", _SBI_SUI, "SECONDARY", status="CONFLICT",
-         note="Confirm with the bank branch before quoting any margin."),
+    Rule("SUI-1", "Stand-Up India", "For women, SC and ST entrepreneurs setting up new (greenfield) enterprises in manufacturing, services, trading or agri-allied activities; scheme continued up to 31.03.2031.", _PMO_SUI, "OFFICIAL", verified_on=SUI_CHECKED_ON),
+    Rule("SUI-2", "Stand-Up India", "Composite loan (term loan + working capital) or term loan above Rs 10 lakh and up to Rs 1 crore.", _PMO_SUI, "OFFICIAL", verified_on=SUI_CHECKED_ON),
+    Rule("SUI-3", "Stand-Up India", "The loan covers up to 85% of the project cost.", _PMO_SUI, "OFFICIAL",
+         note="Confirm your own share of the project cost with the bank branch.", verified_on=SUI_CHECKED_ON),
+    Rule("SUI-4", "Stand-Up India", "Credit guarantee coverage of 85% of the loan amount; standard guarantee fee 0.50%.", _PMO_SUI, "OFFICIAL", verified_on=SUI_CHECKED_ON),
+    Rule("SUI-5", "Stand-Up India", "Borrower aged 18 or older and not in default to any bank.", _SBI_SUI, "SECONDARY",
+         note="Not stated in the 11 November 2026 Cabinet release; confirm with the bank branch."),
     Rule("CGT-1", "CGTMSE", "Collateral-free credit guarantee cover per borrower up to Rs 10 crore from 1 April 2025 (earlier Rs 5 crore). Lender must be a member institution and registers the loan.", _CGTMSE, "SECONDARY"),
     Rule("CGT-2", "CGTMSE", "Guarantee coverage percentage (75-85%, with a higher tier for women/micro loans) differs across sources.", _CGTMSE, "SECONDARY", status="CONFLICT",
          note="Do not state a percentage; ask the lender for the current CGTMSE circular."),
@@ -48,4 +55,4 @@ RULES = {r.id: r for r in [
 def cite(rule_id: str) -> dict:
     r = RULES[rule_id]
     return {"rule": r.id, "scheme": r.scheme, "source": r.source_url, "type": r.source_type,
-            "status": r.status, "verified_on": VERIFIED_ON, "note": r.note}
+            "status": r.status, "verified_on": r.verified_on, "note": r.note}

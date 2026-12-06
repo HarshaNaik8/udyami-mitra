@@ -1,5 +1,6 @@
 """Citation-grounded scheme matcher. No claim can be emitted without a rule citation (zero-hallucination guard).
 Conflicting rules are never stated as fact: verdict becomes CHECK_WITH_BANK with the conflict note."""
+import re
 from dataclasses import dataclass
 from .rules import RULES, cite
 
@@ -30,6 +31,12 @@ class Claim:
 def _c(text, *rule_ids):
     if not rule_ids: raise ValueError("claim without citation is not allowed")
     return Claim(text, [cite(r) for r in rule_ids])
+
+
+def rupees(n: int) -> str:
+    """Indian grouping: 5000000 -> "50,00,000"."""
+    head, tail = str(n)[:-3], str(n)[-3:]
+    return re.sub(r"(?<=\d)(?=(\d\d)+$)", ",", head) + "," + tail if head else tail
 
 
 def match(p: Profile):
@@ -65,18 +72,19 @@ def match(p: Profile):
         eligible_cost = min(p.loan_needed, cap)
         subsidy = eligible_cost * rate // 100
         out.append({"scheme": "PMEGP", "verdict": "ELIGIBLE", "subsidy_estimate": subsidy, "subsidy_rate_pct": rate, "claims": [
-            _c(f"Project cost cap for {p.sector}: Rs {cap:,}.", "PMEGP-1"),
-            _c(f"{'Special' if special else 'General'} category, {p.location}: subsidy {rate}% (estimate Rs {subsidy:,}, margin money).", "PMEGP-3" if special else "PMEGP-2")]})
+            _c(f"Project cost cap for {p.sector}: Rs {rupees(cap)}.", "PMEGP-1"),
+            _c(f"{'Special' if special else 'General'} category, {p.location}: subsidy {rate}% (Rs {rupees(subsidy)}, margin money; an estimate assuming the project cost is about the loan amount).", "PMEGP-3" if special else "PMEGP-2")]})
     # ---- Stand-Up India
     sui_ok = (p.gender.upper() == "FEMALE" or p.category.upper() in {"SC", "ST"}) and p.greenfield and p.age >= 18 and not p.in_default
     if not sui_ok:
-        out.append({"scheme": "Stand-Up India", "verdict": "NOT_ELIGIBLE", "claims": [_c("Needs SC/ST and/or woman borrower, 18+, greenfield, not in default.", "SUI-1")]})
-    elif not (1_000_000 <= p.loan_needed <= 10_000_000):
-        out.append({"scheme": "Stand-Up India", "verdict": "NOT_ELIGIBLE", "claims": [_c("Loan size must be Rs 10 lakh to Rs 1 crore.", "SUI-2")]})
+        out.append({"scheme": "Stand-Up India", "verdict": "NOT_ELIGIBLE", "claims": [_c("Needs a woman or SC/ST borrower, 18+, a new (greenfield) enterprise and no bank default.", "SUI-1", "SUI-5")]})
+    elif not (1_000_000 < p.loan_needed <= 10_000_000):
+        out.append({"scheme": "Stand-Up India", "verdict": "NOT_ELIGIBLE", "claims": [_c("Loan must be above Rs 10 lakh and up to Rs 1 crore.", "SUI-2")]})
     else:
-        out.append({"scheme": "Stand-Up India", "verdict": "CHECK_WITH_BANK", "claims": [
-            _c("Profile fits eligibility and loan-size band.", "SUI-1", "SUI-2"),
-            _c("Promoter margin is reported inconsistently; confirm with the branch.", "SUI-3")]})
+        out.append({"scheme": "Stand-Up India", "verdict": "ELIGIBLE", "claims": [
+            _c("Profile fits eligibility and loan-size band.", "SUI-1", "SUI-2", "SUI-5"),
+            _c("The loan covers up to 85% of project cost; confirm your own share with the branch.", "SUI-3"),
+            _c("Credit guarantee covers 85% of the loan; standard guarantee fee 0.50%.", "SUI-4")]})
     # ---- CGTMSE (guarantee for the lender, not a loan)
     out.append({"scheme": "CGTMSE", "verdict": "CHECK_WITH_BANK" if p.loan_needed <= 100_000_000 else "NOT_ELIGIBLE", "claims": [
         _c("Collateral-free guarantee up to Rs 10 crore: ask the lender to cover your loan.", "CGT-1"),

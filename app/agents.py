@@ -262,9 +262,12 @@ CASHFLOW_TEXT = _t(
     "மாத உபரி: {surplus}. மதிப்பிட்ட மாதத் தவணை: {emi}. கடன் திருப்பும் விகிதம்: {dscr}. ஆபத்து மதிப்பீடு: {band}.",
     "చదివిన నెలలు: {months}. సగటు నెలవారీ వ్యాపార ఆదాయం: {income}. {margin}% మార్జిన్ అనుకుంటే అంచనా నెలవారీ మిగులు: "
     "{surplus}. అంచనా నెలవారీ వాయిదా: {emi}. రుణ చెల్లింపు నిష్పత్తి: {dscr}. రిస్క్ అంచనా: {band}.")
-SUBSIDY_TEXT = _t("PMEGP subsidy estimate: {amount} ({rate}%).", "PMEGP सब्सिडी का अनुमान: {amount} ({rate}%)।",
-                  "PMEGP ಸಬ್ಸಿಡಿ ಅಂದಾಜು: {amount} ({rate}%).", "PMEGP மானிய மதிப்பீடு: {amount} ({rate}%).",
-                  "PMEGP సబ్సిడీ అంచనా: {amount} ({rate}%).")
+SUBSIDY_TEXT = _t(
+    "PMEGP subsidy estimate: {amount} ({rate}%), assuming the project cost is about the loan amount.",
+    "PMEGP सब्सिडी का अनुमान: {amount} ({rate}%), यह मानकर कि परियोजना लागत लगभग ऋण राशि के बराबर है।",
+    "PMEGP ಸಬ್ಸಿಡಿ ಅಂದಾಜು: {amount} ({rate}%), ಯೋಜನಾ ವೆಚ್ಚ ಸುಮಾರು ಸಾಲದ ಮೊತ್ತದಷ್ಟು ಎಂದು ಭಾವಿಸಿ.",
+    "PMEGP மானிய மதிப்பீடு: {amount} ({rate}%), திட்டச் செலவு ஏறக்குறைய கடன் தொகைக்குச் சமம் எனக் கொண்டு.",
+    "PMEGP సబ్సిడీ అంచనా: {amount} ({rate}%), ప్రాజెక్టు వ్యయం సుమారు రుణ మొత్తమంత అనుకుంటే.")
 MATCHES_FOOTER = _t("The bank makes the final decision.", "अंतिम फ़ैसला बैंक करता है।",
                     "ಅಂತಿಮ ನಿರ್ಧಾರ ಬ್ಯಾಂಕಿನದು.", "இறுதி முடிவு வங்கியுடையது.", "తుది నిర్ణయం బ్యాంకుదే.")
 MEMO_TEXT = _t(

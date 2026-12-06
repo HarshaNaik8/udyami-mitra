@@ -477,6 +477,39 @@ def open_bytes(path):
         return f.read()
 
 
+class CafeStepsReset(Base):
+    def stepped(self):
+        cid = self.profile_case()
+        for scope in ("cafe_assist", "upi_statement"):
+            self.svc.set_consent(cid, scope, True)
+        self.svc.upload_statement(cid, CSV)
+        code = self.svc.cafe_ticket(cid)["code"]
+        self.svc.cafe_step(code, "op1", "ekyc")
+        return cid, code
+
+    def done(self, code):
+        return [s["status"] != "PENDING" for s in self.svc.cafe_open(code, "op1")["steps"]]
+
+    def test_a_confirmed_new_answer_resets_the_steps(self):
+        cid, code = self.stepped()
+        self.svc.set_answer(cid, "loan_needed", 600_000)
+        self.assertEqual(self.done(code), [True, False, False])        # only proposed so far
+        self.svc.dialog_turn(cid, "yes")
+        self.assertEqual(self.done(code), [False, False, False])
+
+    def test_a_different_statement_resets_the_steps(self):
+        cid, code = self.stepped()
+        self.svc.upload_statement(cid, CSV)                            # the same statement again
+        self.assertEqual(self.done(code), [True, False, False])
+        self.svc.upload_statement(cid, CSV, margin_pct=40)
+        self.assertEqual(self.done(code), [False, False, False])
+
+    def test_deleting_the_statement_resets_the_steps(self):
+        cid, code = self.stepped()
+        self.svc.set_consent(cid, "upi_statement", False)
+        self.assertEqual(self.done(code), [False, False, False])
+
+
 class FixRound1(Base):
     def test_failed_commit_rolls_back(self):
         cid = self.new_case()
