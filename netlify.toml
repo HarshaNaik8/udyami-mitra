@@ -1,0 +1,10 @@
+# Netlify serves as the public front door; every request is proxied to the Python backend on Render,
+# so the server's own security headers (CSP etc.) and the same-origin /api calls keep working.
+[build]
+  publish = "web"
+
+[[redirects]]
+  from = "/*"
+  to = "https://udyami-mitra.onrender.com/:splat"
+  status = 200
+  force = true
