@@ -330,16 +330,18 @@
     "outcome": "not_understood"
    }
   ],
-  "note": "Code-mixed test sentences composed by an AI coding assistant that had read the parser's code, so they may favour it. Not recordings of real users, not reviewed by native speakers, typed text only (no speech recognition). A parsed value is always read back and stored only after the owner says yes."
+  "note": "135 short typed test utterances in five languages, some code-mixed, composed by an AI coding assistant that had read the parser's code, so they may favour it. Not recordings of real users, not reviewed by native speakers, no speech recognition involved. A parsed value is always read back and stored only after the owner says yes."
  },
  "citations": {
   "profiles": 27648,
   "claims": 151584,
+  "distinct_claim_texts": 50,
   "cited_claims": 151584,
   "cited_pct": 100.0,
   "conflict_claims": 28608,
+  "distinct_conflict_claim_texts": 2,
   "conflict_claims_with_a_number": 0,
-  "note": "Checks that every claim names rule ids that exist and have a source link, not that the source says what the rule says. A claim citing a CONFLICT rule is counted as stating a number if its text has any numeral or % sign (number words are not checked). Matcher claims only, not the optional AI narration."
+  "note": "A regression check: coverage is enforced by construction, since the matcher cannot create a claim without a known rule id. The totals repeat the same few texts across profiles. It checks that every claim names rule ids that exist and have a source link, not that the source says what the rule says. A claim citing a CONFLICT rule is counted as stating a number if its text has any numeral or % sign (number words are not checked). Matcher claims only, not the optional AI narration."
  },
  "safety": {
   "attempted": 26,
@@ -419,7 +421,7 @@
     "blocked": true
    },
    {
-    "attempt": "approve with a used code",
+    "attempt": "approve a changed application with the earlier code",
     "expected": "forbidden",
     "got": "forbidden",
     "blocked": true
@@ -579,8 +581,8 @@
  "latency": {
   "runs": 50,
   "llm": false,
-  "median_ms": 3.02,
-  "max_ms": 6.73,
+  "median_ms": 3.0,
+  "max_ms": 3.3,
   "python": "3.14.4",
   "system": "Linux",
   "note": "In-process call on the development machine: no HTTP, no network, not a phone. The database is on the disk the results are written to. Varies from run to run."

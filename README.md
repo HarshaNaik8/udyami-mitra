@@ -37,11 +37,14 @@ python3 -m venv .venv
 `python3 -m app` reads a `.env` file in the folder it is started from (git-ignored; variables already in the environment win). All are optional.
 
 ```
+# Put comments on their own lines: anything after "=" is taken as the value.
 HOST=127.0.0.1
 PORT=8000
 DB_PATH=udyami.db
-DEMO_MODE=1                 # shows the simulated one-time code; with 0 nobody receives a code, so nothing can be approved
-CAFE_OPERATOR_PIN=          # at least 8 characters; if empty, 8 random digits are printed at each start
+# 1 shows the simulated one-time code. With 0 nobody receives a code, so nothing can be approved.
+DEMO_MODE=1
+# At least 8 characters. If empty, 8 random digits are printed at each start.
+CAFE_OPERATOR_PIN=
 
 LYZR_API_KEY=
 LYZR_AGENT_INTAKE=
@@ -49,7 +52,8 @@ LYZR_AGENT_CASHFLOW=
 LYZR_AGENT_MATCHER=
 LYZR_AGENT_CAM=
 LYZR_AGENT_CAFE=
-LYZR_USER_ID=               # optional; never an email address
+# Optional; never an email address.
+LYZR_USER_ID=
 ```
 
 How to create the five agents in Lyzr Agent Studio: [`docs/lyzr_agents.md`](docs/lyzr_agents.md). Without a key the app uses its own templates and says so on screen. With a key, calls are made only for a case whose owner allowed "AI processing". An agent with no ID stays on its template.
@@ -57,7 +61,7 @@ How to create the five agents in Lyzr Agent Studio: [`docs/lyzr_agents.md`](docs
 ## Tests and benchmarks
 
 ```
-python3 -W error -m unittest discover -s tests     # 257 tests; some need node and are skipped without it
+python3 -W error -m unittest discover -s tests     # 258 tests; some need node and are skipped without it
 python3 eval/run_benchmarks.py                     # writes eval/results.json and web/benchmarks.json
 python3 demo.py                                    # command-line run of the core only
 ```
@@ -66,21 +70,21 @@ Results of 6 December 2026 ([`eval/results.json`](eval/results.json)), offline, 
 
 | Benchmark | Result |
 |---|---|
-| Answer parser, 135 code-mixed test sentences | **108 correct (80%)**, 27 not understood (asked again), 0 read as a wrong value |
+| Answer parser, 135 short typed test utterances in five languages, some code-mixed | **108 correct (80%)**, 27 not understood (asked again), 0 read as a wrong value |
 | By language | English 74.1%, Hindi 81.5%, Kannada 85.2%, Tamil 85.2%, Telugu 74.1% |
 | Weakest questions | loan amount 66.7%, age 66.7% |
-| Claims naming a known rule, 27,648 profiles | 151,584 of 151,584 (100%) |
-| Claims on conflicting sources that state a number | 0 of 28,608 |
+| Claims naming a known rule, 27,648 profiles | 151,584 of 151,584 (100%), from only 50 distinct claim texts |
+| Claims on conflicting sources that state a number | 0 of 28,608 (2 distinct texts) |
 | Forbidden code-request, approve and submit attempts blocked | 26 of 26 (a properly approved one goes through) |
 | Risk scorecard on 4,000 synthetic businesses | Brier 0.096; approval parity by gender 0.959, by region 0.984; thin files: women 4.3%, men 1.0% |
 | Review build, no AI, 50 runs on the development laptop | median 3 ms |
 
 How to read these:
 
-- The test sentences were composed by an AI coding assistant that had read the parser's code, so they may favour it. They are typed text, not speech from real users, and not native-speaker checked. Expect lower accuracy in the field.
+- The utterances were composed by an AI coding assistant that had read the parser's code, so they may favour it. Many are single words. They are typed text, not speech from real users, and not native-speaker checked. Expect lower accuracy in the field.
 - The main misses are numbers said as words ("two lakh", "अट्ठाईस"), verb forms and endings the word lists lack, and indirect answers ("nothing is pending").
 - "0 wrong values" holds for this set only. Found outside it: "saade 5 lakh" and "sawa 5 lakh" are read as 5,00,000; "5,5 lakh" as 55,00,000; "it wasn't new" and "కొత్తది కాదండి" as New business. The read-back is the protection: nothing is stored until the owner says yes.
-- Citation coverage checks that a rule ID exists and has a link, not that the source supports the sentence.
+- Citation coverage is **enforced by construction** (the matcher cannot create a claim without a known rule ID), so this is a regression check, not a finding. It does not show that the source supports the sentence.
 - The synthetic population draws defaults from the scorecard's own formula, so it is calibrated by construction. It tests the audit harness and says nothing about real borrowers.
 - The safety suite is our own scripted scenarios, not a penetration test.
 
@@ -118,7 +122,7 @@ All eligibility verdicts, figures and risk scores come from `msme_credit/`. A la
 ## What is real, simulated, and not built
 
 **Real (working code with tests)**
-- Dialog in five languages with confirm-before-store.
+- Dialog in five languages with confirm-before-store. (Voice input and output use the browser and have not been tested with a real microphone or device voices.)
 - Rule base with source links and verification date; conflicting sources give "Ask the bank".
 - Cashflow analysis from a CSV statement; point-by-point risk scorecard that never auto-rejects.
 - Separate consents that expire after 24 hours and can be withdrawn.
@@ -151,7 +155,7 @@ All eligibility verdicts, figures and risk scores come from `msme_credit/`. A la
 - Hindi, Kannada, Tamil and Telugu texts have **not been reviewed by native speakers**.
 - Server-side texts (claims, risk reasons, memo, document checklist) are **English only**; so is the benchmarks page.
 - Browser speech recognition may send audio to the browser vendor (the screen says the browser's service is used, but it is not a separate consent). It needs a supporting browser such as Chrome, and a network.
-- Not tested with a real microphone or real device voices, and **no real phone test**.
+- Voice input and output have **not been tested with a real microphone or device voices**, and there has been **no real phone test**.
 
 **Network and devices**
 - Microphone and offline support need **localhost or HTTPS**. Opening the app by a LAN address over plain HTTP gets neither.

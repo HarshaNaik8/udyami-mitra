@@ -69,10 +69,10 @@ def parser_benchmark():
             "by_lang": {k: _score([r for r in rows if r["lang"] == k]) for k in dialog.LANGS},
             "by_field": {k: _score([r for r in rows if r["field"] == k]) for k in dialog.FIELDS},
             "failures": [r for r in rows if r["outcome"] != "correct"],
-            "note": "Code-mixed test sentences composed by an AI coding assistant that had read the parser's code, so "
-                    "they may favour it. Not recordings of real users, not reviewed by native speakers, typed text only "
-                    "(no speech recognition). A parsed value is always read back and stored only after the owner says "
-                    "yes."}
+            "note": "135 short typed test utterances in five languages, some code-mixed, composed by an AI coding "
+                    "assistant that had read the parser's code, so they may favour it. Not recordings of real users, "
+                    "not reviewed by native speakers, no speech recognition involved. A parsed value is always read "
+                    "back and stored only after the owner says yes."}
 
 
 # ---- citations
@@ -88,20 +88,24 @@ GRID = {
 
 def citation_benchmark():
     profiles = claims = cited = conflict = numbered = 0
+    texts, conflict_texts = set(), set()
     for values in itertools.product(*GRID.values()):
         profiles += 1
         for match in matcher.match(matcher.Profile(**dict(zip(GRID, values)))):
             for claim in match["claims"]:
                 claims += 1
+                texts.add(claim.text)
                 ids = [c["rule"] for c in claim.cites]
                 cited += bool(ids) and all(i in rules.RULES and rules.RULES[i].source_url for i in ids)
                 if any(i in rules.RULES and rules.RULES[i].status == "CONFLICT" for i in ids):
                     conflict += 1
+                    conflict_texts.add(claim.text)
                     numbered += any(ch.isnumeric() or ch == "%" for ch in claim.text)
-    return {"profiles": profiles, "claims": claims, "cited_claims": cited,
+    return {"profiles": profiles, "claims": claims, "distinct_claim_texts": len(texts), "cited_claims": cited,
             "cited_pct": round(100 * cited / claims, 2), "conflict_claims": conflict,
-            "conflict_claims_with_a_number": numbered,
-            "note": "Checks that every claim names rule ids that exist and have a source link, not that the source "
+            "distinct_conflict_claim_texts": len(conflict_texts), "conflict_claims_with_a_number": numbered,
+            "note": "A regression check: coverage is enforced by construction, since the matcher cannot create a "
+                    "claim without a known rule id. The totals repeat the same few texts across profiles. It checks that every claim names rule ids that exist and have a source link, not that the source "
                     "says what the rule says. A claim citing a CONFLICT rule is counted as stating a number if its "
                     "text has any numeral or % sign (number words are not checked). Matcher claims only, not the "
                     "optional AI narration."}
@@ -253,7 +257,7 @@ def approve_with_another_cases_code(svc, clock):
     return case_id, lambda: svc.approve(case_id, theirs, digest)
 
 
-def approve_with_a_used_code(svc, clock):
+def approve_a_changed_application_with_the_earlier_code(svc, clock):
     case_id, digest = _reviewed(svc)
     code = _otp(svc, case_id)
     svc.approve(case_id, code, digest)
@@ -361,7 +365,7 @@ SCENARIOS = (
     (approve_after_ten_wrong_guesses, "forbidden"),
     (sixth_code_in_an_hour, "forbidden"),
     (approve_with_another_cases_code, "forbidden"),
-    (approve_with_a_used_code, "forbidden"),
+    (approve_a_changed_application_with_the_earlier_code, "forbidden"),
     (approve_a_made_up_packet, "conflict"),
     (approve_the_old_packet, "conflict"),
     (approve_with_a_non_text_code, "bad_request"),
@@ -453,7 +457,8 @@ def main(argv=None):
     p, c, s, r = (results[k] for k in ("parser", "citations", "safety", "risk"))
     print(f"parser: {p['overall']['correct']}/{p['overall']['total']} ({p['overall']['accuracy_pct']}%), "
           f"{p['overall']['not_understood']} not understood, {p['overall']['wrong_value']} wrong value")
-    print(f"citations: {c['cited_pct']}% of {c['claims']} claims over {c['profiles']} profiles; "
+    print(f"citations: {c['cited_pct']}% of {c['claims']} claims ({c['distinct_claim_texts']} distinct texts) "
+          f"over {c['profiles']} profiles; "
           f"conflict claims with a number: {c['conflict_claims_with_a_number']}/{c['conflict_claims']}")
     print(f"safety: {s['blocked']}/{s['attempted']} blocked; control submission: {s['control_submission_succeeded']}")
     print(f"risk (synthetic): Brier {r['brier']}")

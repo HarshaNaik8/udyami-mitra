@@ -61,6 +61,8 @@ class Runner(unittest.TestCase):
         self.assertEqual(citations["cited_claims"], citations["claims"])
         self.assertEqual(citations["cited_pct"], 100.0)
         self.assertGreater(citations["conflict_claims"], 0)
+        self.assertTrue(0 < citations["distinct_claim_texts"] < citations["claims"])
+        self.assertTrue(0 < citations["distinct_conflict_claim_texts"] <= citations["distinct_claim_texts"])
         self.assertEqual(citations["conflict_claims_with_a_number"], 0)
 
     def test_every_attempt_is_blocked(self):

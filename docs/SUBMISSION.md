@@ -32,17 +32,17 @@ AGENTS
 Five agent roles (voice intake, cashflow explainer, scheme explainer, memo summariser, Cafe guide) with a client for Lyzr Agent Studio. They never compute, decide or approve. Their narration is shown only if it passes a number and wording check, and is labelled. The orchestration is currently our own deterministic code, and the agents have not yet been run against the live Lyzr service.
 
 TECHNOLOGY
-Python standard library server and SQLite; a web app with a service worker and no build step or CDN. One optional package (segno) draws the QR code. 257 automated tests.
+Python standard library server and SQLite; a web app with a service worker and no build step or CDN. One optional package (segno) draws the QR code. 258 automated tests.
 
 MEASURED (offline, synthetic data, 6 December 2026; `eval/results.json`)
-- Answer parser: 108 of 135 code-mixed test sentences read correctly (80%); the other 27 were asked again and none in this set was read as a wrong value. By language: English 74.1%, Hindi 81.5%, Kannada 85.2%, Tamil 85.2%, Telugu 74.1%. These are typed sentences composed with an AI assistant that had read the parser, not users' speech, so they may flatter it.
-- Citations: 151,584 of 151,584 claims over 27,648 profiles name a known rule; 0 of 28,608 claims on conflicting sources state a number.
+- Answer parser: on 135 short typed test utterances in five languages, some code-mixed, 108 were read correctly (80%); the other 27 were asked again and none in this set was read as a wrong value. By language: English 74.1%, Hindi 81.5%, Kannada 85.2%, Tamil 85.2%, Telugu 74.1%. They were composed by an AI coding assistant that had read the parser and are not users' speech, so they may flatter it.
+- Citations (a regression check; coverage is enforced by construction): 151,584 of 151,584 claims over 27,648 profiles name a known rule, from 50 distinct claim texts; 0 of 28,608 claims on conflicting sources (2 distinct texts) state a number.
 - Safety: 26 of 26 scripted forbidden attempts to get a code, approve or submit were refused; a properly approved application went through.
 - Fairness harness (synthetic, calibrated by construction): approval parity 0.959 by gender and 0.984 by region; women had more thin files (4.3% against 1.0%), which are asked for more data rather than rejected. This is not evidence about real borrowers.
 - Review build time without AI: median 3 ms on a development laptop.
 
 WHAT IS SIMULATED OR NOT DONE
-Bank submission, SMS, e-KYC, document attestation and portal upload are simulated and labelled. Not built: bank, Account Aggregator or government-portal integrations, WhatsApp/SMS fallback, our own speech models, a native Android app. Not yet done: live Lyzr run, real-phone test, native-speaker review, field interviews. Server-generated texts are English only.
+Bank submission, SMS, e-KYC, document attestation and portal upload are simulated and labelled. In the demo the one-time code is shown on the same screen, so it is not a second factor. Not built: bank, Account Aggregator or government-portal integrations, WhatsApp/SMS fallback, our own speech models, a native Android app. Voice input and output have not been tested with a real microphone or device voices. Not yet done: live Lyzr run, real-phone test, native-speaker review, field interviews. Server-generated texts are English only.
 
 BUSINESS IDEA (assumptions, to be validated; none of this is built or agreed)
 Lenders spend time on incomplete files. We propose that banks and NBFCs pay for complete, owner-approved, cited files, and the owner pays nothing. Distribution through assisted-service points such as JanAI Cafes and self-help group federations. The first things to validate are whether a lender accepts the file, how much officer time it saves, and what they would pay.
@@ -59,7 +59,7 @@ Lenders spend time on incomplete files. We propose that banks and NBFCs pay for 
 - [ ] Test live Lyzr in all five languages; check the "Lyzr agent" label and `AI_CALL` entries. Then update the text above and the README.
 - [ ] Install `segno` (`pip install -r requirements.txt`, in a virtual environment) and scan one Cafe QR code.
 - [ ] Test on a real Android phone with Chrome, including voice. The phone needs HTTPS or localhost; one option is USB debugging with `adb reverse tcp:8000 tcp:8000` (not tried by us).
-- [ ] Native-speaker review of Hindi, Kannada, Tamil and Telugu texts and of the test sentences; collect some sentences from real speakers and report those results separately.
+- [ ] Native-speaker review of Hindi, Kannada, Tamil and Telugu texts and of the test utterances; collect some from real speakers and report those results separately.
 - [ ] Re-verify every scheme rule against current official sources, **including whether each scheme is still open for new applications**.
 - [ ] Check the older pitch deck and form text: remove or mark as planned anything not in this prototype (for example WhatsApp/SMS fallback, hand-ledger input, voice-PIN approval, identity-document consent, low-end phone support), and correct test counts and dates.
 - [ ] Record the demo video ([`DEMO_SCRIPT.md`](DEMO_SCRIPT.md)).

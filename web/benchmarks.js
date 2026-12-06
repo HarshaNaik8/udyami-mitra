@@ -31,8 +31,10 @@
 
   function citations(c) {
     return section("Citation coverage",
-      figure(`${c.cited_pct}% of ${c.claims} claims name a known rule (${c.profiles} profiles).`),
-      figure(`${c.conflict_claims_with_a_number} of ${c.conflict_claims} claims on conflicting sources state a number.`),
+      figure(`${c.cited_pct}% of ${c.claims} claims name a known rule (${c.profiles} profiles, ` +
+        `${c.distinct_claim_texts} distinct claim texts).`),
+      figure(`${c.conflict_claims_with_a_number} of ${c.conflict_claims} claims on conflicting sources state a number ` +
+        `(${c.distinct_conflict_claim_texts} distinct texts).`),
       note(c.note));
   }
 

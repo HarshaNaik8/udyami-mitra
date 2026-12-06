@@ -1,6 +1,6 @@
 # Demo script (about 4 minutes)
 
-Rehearsed on one laptop with `localhost`; the steps were walked through in a browser pane without a microphone or `segno`. Speak the quoted lines in your own words. All data is synthetic.
+Steps walked through once in a browser pane; not yet rehearsed or timed. Voice input and output have not been tested with a real microphone or device voices, and the QR has not been tried with the real `segno`. Speak the quoted lines in your own words. All data is synthetic.
 
 ## Before you start
 
@@ -60,7 +60,7 @@ Open **Send**. Show the full list of what will be sent and its reference code.
 3. Type the right code: "You approved this application."
 4. Open **Permit** and turn **Share my application** off, then return to **Send**. The approval is gone. Turn sharing on again; a new approval is needed.
 
-"Approval is tied to this exact application. Change an answer, the statement or the permission and it is void."
+Say: "Approval is tied to this exact application. If the statement or margin changes, or sharing permission is withdrawn, the approval is void."
 
 ## 3:15 JanAI Cafe path (30 s)
 
@@ -73,7 +73,7 @@ Open **Send**. Show the full list of what will be sent and its reference code.
 
 Back on the owner tab: **Get my approval code**, enter it, **I approve**, **Send to lender (SIMULATED)**: "No real bank received it." Open **Show activity log**: refused code, cancelled approval, "Log is intact".
 
-If there is time, open `/benchmarks.html`: "80% of 135 test utterances read correctly, the rest asked again; 26 of 26 forbidden code, approve and submit attempts blocked; synthetic data."
+If there is time, open `/benchmarks.html`: "80% of 135 short typed test utterances read correctly, the rest asked again; 26 of 26 forbidden code, approve and submit attempts blocked; synthetic data."
 
 ## If something goes wrong
 

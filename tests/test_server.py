@@ -687,6 +687,26 @@ class Entry(unittest.TestCase):
             self.assertEqual(env, {"PORT": "7000", "HOST": "0.0.0.0", "LYZR_API_KEY": "a=b"})
             entry.load_env(Path(tmp) / "absent", env)
 
+    def test_documented_env_blocks_can_be_pasted_as_they_are(self):
+        # load_env keeps everything after "=", so a comment on the same line would become part of the value
+        for name in ("README.md", "docs/lyzr_agents.md"):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            blocks = [b for b in text.split("```")[1::2] if "LYZR_API_KEY=" in b]
+            self.assertEqual(len(blocks), 1, name)
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / ".env"
+                path.write_text(blocks[0], encoding="utf-8")
+                env = {}
+                entry.load_env(path, env)
+            self.assertEqual([k for k, v in env.items() if "#" in v], [], name)
+            self.assertEqual([k for k, v in env.items() if k.startswith("LYZR_") and v], [], name)
+            chosen = entry.settings(env)
+            self.assertEqual({k: chosen[k] for k in ("host", "port", "db_path", "demo_mode", "pin_generated")},
+                             {"host": "127.0.0.1", "port": 8000, "db_path": "udyami.db", "demo_mode": True,
+                              "pin_generated": True}, name)
+            self.assertRegex(chosen["pin"], r"^\d{8}$")
+            self.assertFalse(AgentHub.from_env(env).configured, name)
+
     def test_settings(self):
         defaults = entry.settings({})
         self.assertEqual({k: defaults[k] for k in ("host", "port", "db_path", "demo_mode", "pin_generated")},
