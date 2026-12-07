@@ -122,6 +122,7 @@ def _qr_svg(text):
 CASE_ACTIONS = {
     ("GET", ""): lambda s, cid, b: s.get_case(cid),
     ("DELETE", ""): lambda s, cid, b: s.erase_case(cid),
+    ("POST", "language"): lambda s, cid, b: s.set_language(cid, b.get("lang")),
     ("POST", "dialog"): lambda s, cid, b: s.dialog_turn(cid, b.get("text")),
     ("POST", "answer"): lambda s, cid, b: s.set_answer(cid, b.get("field"), b.get("value")),
     ("POST", "consent"): lambda s, cid, b: s.set_consent(cid, b.get("scope"), b.get("granted")),

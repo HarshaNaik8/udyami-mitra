@@ -134,7 +134,7 @@ pre { white-space: pre-wrap; font-size: .8rem; margin: 0; }
 .log li { padding: .25rem 0; border-bottom: 1px solid var(--line); }
 .card.danger { border: 2px solid var(--bad); }
 
-.lang-pick label { font-size: .75rem; margin: 0; }
+.lang-pick label { font-size: .75rem; margin: 0; display: block; }
 .lang-pick select { min-height: 44px; width: auto; }
 .banner { background: var(--warn-soft); color: var(--warn); border-bottom: 4px solid var(--warn); text-align: center; padding: .6rem .75rem; font-weight: 800; font-size: 1.15rem; }
 .banner p { margin: 0; }

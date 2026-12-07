@@ -270,6 +270,36 @@
     });
   }
 
+  // Any screen, any time: the words change at once, and the server asks its next question in the new language.
+  async function changeLanguage(lang) {
+    state.lang = lang;
+    stored("lang", lang);
+    Voice.stop();
+    spoken = "";
+    state.error = null;
+    render();
+    if (!state.caseId) return;
+    await run(async () => {
+      const info = await call("POST", "language", { lang: lang });
+      state.epoch++;
+      applyInfo(info);
+      state.review = null;      // its explanations were written in the old language
+    });
+    if (state.screen === "review" || state.screen === "send") await loadReview();
+  }
+
+  function paintLanguage() {
+    const picker = document.getElementById("lang");
+    if (!picker) return;
+    if (!picker.childNodes.length) {
+      picker.append(...I18N.LANGS.map((lang) => el("option", { value: lang, lang: lang }, I18N.NAMES[lang])));
+      picker.addEventListener("change", () => changeLanguage(picker.value));
+    }
+    picker.value = state.lang;
+    picker.disabled = state.busy;
+    document.getElementById("lang-label").textContent = t("language");
+  }
+
   function go(screen) {
     state.screen = screen;
     stored("screen", screen);
@@ -354,8 +384,9 @@
     out.push(el("section", { class: "card question" },
       done ? el("div", { class: "big-ok" }, icon("check")) : null,
       el("h2", { id: "screen-heading", tabindex: "-1", class: "question-text" }, prompt.text),
-      button(t("listen_again"), "speaker", { id: "listen", class: "quiet", onclick: () => Voice.speak(prompt.text, locale()) }),
-      Voice.canSpeak(locale()) ? null : el("p", { class: "small" }, t("no_voice"))));
+      Voice.canSpeak(locale())
+        ? button(t("listen_again"), "speaker", { id: "listen", class: "quiet", onclick: () => Voice.speak(prompt.text, locale()) })
+        : el("p", { class: "small" }, t("no_voice"))));
     if (prompt.proposed_by === "ai") out.push(notice("warn", "warning", el("p", {}, t("ai_suggested"))));
     if (state.heard) out.push(el("p", { class: "heard" }, t("you_said") + ": “" + state.heard + "”"));
     if (done) {
@@ -497,7 +528,7 @@
         el("span", { class: "tag " + (lyzr ? "ai" : "") }, t(lyzr ? "by_lyzr" : "by_template"))),
       el("p", {}, text),
       el("p", { class: "small extra" }, t("extra_only")),
-      button(t("listen_again"), "speaker", { id: "listen-" + key, class: "quiet", onclick: () => Voice.speak(text, locale()) }));
+      Voice.canSpeak(locale()) ? button(t("listen_again"), "speaker", { id: "listen-" + key, class: "quiet", onclick: () => Voice.speak(text, locale()) }) : null);
   }
 
   function schemeCard(match, index) {
@@ -829,6 +860,7 @@
     document.documentElement.lang = state.lang;
     document.getElementById("title").textContent = t("app_name");
     document.getElementById("tagline").textContent = t("tagline");
+    paintLanguage();
     const nav = document.getElementById("nav");
     const main = document.getElementById("main");
     // keep what is being typed, and where the keyboard is, across a redraw
@@ -886,6 +918,7 @@
   async function boot() {
     render();
     UI.registerWorker();
+    Voice.onVoices(() => { spoken = ""; render(); });      // some browsers list their voices late
     await outbox.purge(24 * 3600 * 1000);
     if (!state.caseId || !state.token) return forget();
     state.pending = await outbox.pending();

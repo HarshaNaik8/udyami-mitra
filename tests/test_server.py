@@ -677,6 +677,19 @@ class Hardening(Base):
         self.assertEqual(lines, ["POST /api/? 413", "GET /api/? 421", "POST /api/? 415"])
 
 
+class Language(Base):
+    def test_change_mid_conversation_keeps_answers(self):
+        cid, token = self.new_case("kn")
+        base = f"/api/cases/{cid}"
+        self.ok("POST", f"{base}/dialog", {"text": "service"}, token)
+        self.ok("POST", f"{base}/dialog", {"text": "yes"}, token)
+        info = self.ok("POST", f"{base}/language", {"lang": "hi"}, token)
+        self.assertEqual((info["lang"], info["answers"]), ("hi", {"sector": "service"}))
+        self.assertEqual(info["prompt"]["text"], "आपको कितना पैसा चाहिए?")
+        self.assertEqual(self.call("POST", f"{base}/language", {"lang": "xx"}, token)[0], 400)
+        self.assertEqual(self.call("POST", f"{base}/language", {"lang": "en"})[0], 401)
+
+
 class BehindProxy(Base):
     def guess(self, pin, visitor):
         request = urllib.request.Request(

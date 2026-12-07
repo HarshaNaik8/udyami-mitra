@@ -88,7 +88,7 @@ function load(scripts, fixedIds, server, session) {
     setInterval: (fn) => { events.interval = fn; },
     addEventListener: (type, fn) => { events[type] = fn; },
     scrollTo() {}, print() {},
-    Voice: { canListen: false, canSpeak: () => true, speak() {}, stop() {} },
+    Voice: { canListen: false, canSpeak: () => true, speak() {}, stop() {}, onVoices() {} },
     fetch: async (url, options) => {
       const request = { method: options.method || "GET", url, body: options.body ? JSON.parse(options.body) : undefined };
       requests.push(request);

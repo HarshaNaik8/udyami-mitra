@@ -234,6 +234,17 @@ class CaseService:
             self._audit(case_id).add(f"owner:{case_id}", "CASE_CREATED", {"lang": lang})
         return {"case_id": case_id, "prompt": dialog.prompt(state)}
 
+    def set_language(self, case_id, lang) -> dict:
+        """Change the language of the conversation. Answers, review and approval are unaffected."""
+        if lang not in dialog.LANGS:
+            raise ServiceError("bad_request", "unsupported language")
+        with self._tx():
+            case = self._load(case_id)
+            if case["state"]["lang"] != lang:
+                case["state"] = {**case["state"], "lang": lang}
+                self.store.save_case(case)
+        return self.get_case(case_id)
+
     def dialog_turn(self, case_id, text) -> dict:
         if not isinstance(text, str) or len(text) > MAX_TEXT:
             raise ServiceError("bad_request", f"text must be a string of at most {MAX_TEXT} characters")

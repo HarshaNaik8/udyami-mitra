@@ -40,6 +40,8 @@
   function speak(text, locale) {
     if (!synth) return;
     synth.cancel();
+    // the default voice would spell out another script with English sounds: silence is better
+    if (!canSpeak(locale)) return;
     const utterance = new root.SpeechSynthesisUtterance(text);
     utterance.lang = locale;
     const voice = voiceFor(locale);
@@ -48,5 +50,9 @@
     synth.speak(utterance);
   }
 
-  root.Voice = { canListen: Boolean(Recognition), canSpeak: canSpeak, listen: listen, speak: speak, stop: stop };
+  function onVoices(callback) {
+    if (synth && synth.addEventListener) synth.addEventListener("voiceschanged", callback);
+  }
+
+  root.Voice = { onVoices: onVoices, canListen: Boolean(Recognition), canSpeak: canSpeak, listen: listen, speak: speak, stop: stop };
 })(this);
