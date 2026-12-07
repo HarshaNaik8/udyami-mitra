@@ -33,7 +33,7 @@ function world(screen, changes) {
     if (key === "POST cases") return [200, { case_id: "c2", owner_token: "t2", prompt: { field: "sector", kind: "choice", text: "What work?", options: [{ value: "service", label: "Service" }], done: false } }];
     return [404, { error: "not_found", message: "no route " + key }];
   };
-  w.app = load(["i18n.js", "ui.js", "outbox.js", "app.js"], ["title", "tagline", "nav", "main", "live", "badge"], server,
+  w.app = load(["i18n.js", "content.js", "ui.js", "outbox.js", "app.js"], ["title", "tagline", "nav", "main", "live", "badge"], server,
     { lang: "en", case_id: "c1", owner_token: "t1", screen });
   return w;
 }
@@ -262,7 +262,7 @@ const tests = {
       steps: [{ step: "ekyc", status: "PENDING" }], operator_can_approve: false };
     let open = () => [200, { ...view, guide: "Guide words", guide_source: "fallback" }];
     let step = () => [403, { error: "forbidden", message: "the Cafe code has expired" }];
-    const cafe = load(["i18n.js", "ui.js", "cafe.js"], ["title", "banner-text", "lang-label", "sim-note", "main", "live", "lang"],
+    const cafe = load(["i18n.js", "content.js", "ui.js", "cafe.js"], ["title", "banner-text", "lang-label", "sim-note", "main", "live", "lang"],
       async (method, url) => {
         if (url === "/api/cafe/login") return [200, { operator_token: "op" }];
         return url.endsWith("/step") ? step() : open();

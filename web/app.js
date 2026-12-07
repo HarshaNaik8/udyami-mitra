@@ -526,7 +526,7 @@
     return el("div", { class: "narration" },
       el("div", { class: "narration-head" }, el("strong", {}, t("explain_title")),
         el("span", { class: "tag " + (lyzr ? "ai" : "") }, t(lyzr ? "by_lyzr" : "by_template"))),
-      el("p", {}, text),
+      el("p", {}, Content.tidy(state.lang, text)),
       el("p", { class: "small extra" }, t("extra_only")),
       Voice.canSpeak(locale()) ? button(t("listen_again"), "speaker", { id: "listen-" + key, class: "quiet", onclick: () => Voice.speak(text, locale()) }) : null);
   }
@@ -539,11 +539,11 @@
         chip(VERDICTS, match.verdict, "verdict_")),
       match.subsidy_estimate !== undefined ? el("p", { class: "figure" }, t("subsidy", { n: money(match.subsidy_estimate) + " (" + match.subsidy_rate_pct + "%)" })) : null,
       cites.some((c) => c.status === "CONFLICT") ? notice("warn", "warning", el("p", {}, t("conflict_warning"))) : null,
-      el("ul", { class: "claims", lang: "en" }, match.claims.map((c) => el("li", {}, c.text))),
+      el("ul", { class: "claims" }, match.claims.map((c) => el("li", {}, Content.text(state.lang, c.text)))),
       el("details", {}, el("summary", { id: "why-" + index }, t("why_rules")),
         cites.map((c) => el("div", { class: "cite" + (c.status === "CONFLICT" ? " conflict" : "") },
-          el("p", {}, el("strong", {}, t("rule") + " " + c.rule), " ", el("span", { class: "tag", lang: "en" }, c.type + " · " + c.status)),
-          c.note ? el("p", { class: "small", lang: "en" }, c.note) : null,
+          el("p", {}, el("strong", {}, t("rule") + " " + c.rule), " ", el("span", { class: "tag" }, Content.word(state.lang, c.type) + " · " + Content.word(state.lang, c.status))),
+          c.note ? el("p", { class: "small" }, Content.text(state.lang, c.note)) : null,
           el("p", { class: "small" }, t("verified_on", { n: c.verified_on })),
           /^https?:/.test(c.source) ? el("a", { id: "src-" + index + "-" + c.rule, class: "source", href: c.source, target: "_blank", rel: "noopener noreferrer" }, t("source_link")) : null))));
   }
@@ -593,13 +593,13 @@
         narration("cashflow"),
         el("h3", { class: "section" }, t("risk_title")),
         el("section", { class: "card" }, chip(BANDS, review.risk.band, "band_"),
-          el("ul", { class: "reasons", lang: "en" }, review.risk.reasons.map((reason) => {
+          el("ul", { class: "reasons" }, review.risk.reasons.map((reason) => {
             const points = /^([+-]\d+):\s*(.*)$/.exec(reason);
-            if (!points) return el("li", {}, reason);
-            return el("li", {}, el("span", { class: "points " + (points[1].startsWith("+") ? "good" : "bad") }, points[1]), el("span", {}, points[2]));
+            if (!points) return el("li", {}, Content.text(state.lang, reason));
+            return el("li", {}, el("span", { class: "points " + (points[1].startsWith("+") ? "good" : "bad") }, points[1]), el("span", {}, Content.text(state.lang, points[2])));
           }))),
         narration("memo"),
-        el("details", { class: "card" }, el("summary", { id: "memo-summary" }, t("memo_title")), el("pre", { lang: "en" }, review.memo)));
+        el("details", { class: "card" }, el("summary", { id: "memo-summary" }, t("memo_title") + (state.lang === "en" ? "" : " (English)")), el("pre", { lang: "en" }, review.memo)));
     }
     out.push(el("p", { class: "small" }, t("bank_decides"), " ", simulated()));
     if (review.analysis) out.push(nextButton("send"));
@@ -683,7 +683,7 @@
     if (field === "risk") return chip(BANDS, value, "band_");
     if (field === "mode") return el("span", { class: "tag sim" }, value);
     const key = { sector: "sector_", location: "loc_", entity: "ent_" }[field];
-    return key && I18N.STRINGS.en[key + value] ? t(key + value) : String(value);
+    return key && I18N.STRINGS.en[key + value] ? t(key + value) : Content.word(state.lang, String(value));
   }
 
   const packetLabel = (field) => (I18N.STRINGS.en["pk_" + field] ? t("pk_" + field) : field);

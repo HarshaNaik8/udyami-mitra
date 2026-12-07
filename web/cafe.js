@@ -101,8 +101,8 @@
         el("div", { class: "row" }, el("dt", {}, t("sector")), el("dd", {}, view.sector ? t("sector_" + view.sector) : "-")),
         el("div", { class: "row" }, el("dt", {}, t("loan_amount")), el("dd", {}, money(view.requested_amount))))),
       el("section", { class: "card" }, el("h2", {}, t("documents")),
-        el("ul", { class: "checklist", lang: "en" }, view.document_checklist.map((d, i) =>
-          el("li", {}, el("label", {}, el("input", { type: "checkbox", id: "doc-" + i }), el("span", {}, d)))))),
+        el("ul", { class: "checklist" }, view.document_checklist.map((d, i) =>
+          el("li", {}, el("label", {}, el("input", { type: "checkbox", id: "doc-" + i }), el("span", {}, Content.text(state.lang, d))))))),
       el("section", { class: "card" }, el("h2", {}, t("steps"), " ", el("span", { class: "tag sim" }, "SIMULATED")),
         el("ol", { class: "steps" }, view.steps.map((s, i) => {
           const done = s.status !== "PENDING";
