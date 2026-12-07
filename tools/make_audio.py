@@ -53,8 +53,13 @@ def main(langs):
         name = "facebook/mms-tts-" + MODELS[lang]
         tokenizer, model = AutoTokenizer.from_pretrained(name), VitsModel.from_pretrained(name)
         model.speaking_rate = 0.9
+        # a person's recording (tools/record_audio.py) is never replaced by a machine one
+        recorded = {t: f for t, f in manifest.get(lang, {}).items() if f.startswith(f"{lang}-rec-")}
         manifest[lang], skipped = {}, 0
         for text in sentences(lang):
+            if text in recorded:
+                manifest[lang][text] = recorded[text]
+                continue
             spoken = speakable(text, lang)
             if spoken is None:
                 skipped += 1

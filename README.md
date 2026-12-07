@@ -191,3 +191,5 @@ All eligibility verdicts, figures and risk scores come from `msme_credit/`. A la
 ## Recorded prompts
 
 The MP3 files in `web/audio/` were generated with `tools/make_audio.py` using Meta MMS text-to-speech models (`facebook/mms-tts-hin`, `-kan`, `-tam`, `-tel`), licensed CC BY-NC 4.0: non-commercial use only. Regenerate them after changing any question.
+
+To replace a machine clip with a team member's own voice: `python tools/record_audio.py kn`, open http://127.0.0.1:8765, then commit `web/audio/`.
