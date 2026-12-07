@@ -4,6 +4,18 @@
   const Recognition = root.SpeechRecognition || root.webkitSpeechRecognition;
   const synth = root.speechSynthesis;
   let active = null;
+  let playing = null;
+  let clips = {};            // language -> sentence -> recorded file (tools/make_audio.py)
+  let ready = () => {};
+
+  if (root.fetch) {
+    root.fetch("audio/manifest.json").then((r) => (r.ok ? r.json() : {})).then((m) => { clips = m; ready(); }).catch(() => {});
+  }
+
+  function clipFor(text, locale) {
+    const known = clips[locale.slice(0, 2)];
+    return known && Object.prototype.hasOwnProperty.call(known, text) ? "audio/" + known[text] : null;
+  }
 
   // Resolves with the best transcript; rejects if nothing was heard.
   function listen(locale) {
@@ -24,6 +36,11 @@
 
   function stop() {
     if (active) { active.abort(); active = null; }
+    hush();
+  }
+
+  function hush() {
+    if (playing) { playing.pause(); playing = null; }
     if (synth) synth.cancel();
   }
 
@@ -33,13 +50,20 @@
   }
 
   // False only when we know the device cannot speak this language.
-  function canSpeak(locale) {
+  function canSpeak(locale, text) {
+    if (text !== undefined && clipFor(text, locale)) return true;
     return Boolean(synth) && (synth.getVoices().length === 0 || Boolean(voiceFor(locale)));
   }
 
   function speak(text, locale) {
+    hush();
+    const clip = clipFor(text, locale);
+    if (clip) {
+      playing = new root.Audio(clip);
+      playing.play().catch(() => {});          // a browser may hold sound back until the first tap
+      return;
+    }
     if (!synth) return;
-    synth.cancel();
     // the default voice would spell out another script with English sounds: silence is better
     if (!canSpeak(locale)) return;
     const utterance = new root.SpeechSynthesisUtterance(text);
@@ -51,6 +75,7 @@
   }
 
   function onVoices(callback) {
+    ready = callback;
     if (synth && synth.addEventListener) synth.addEventListener("voiceschanged", callback);
   }
 

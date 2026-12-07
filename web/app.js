@@ -384,7 +384,7 @@
     out.push(el("section", { class: "card question" },
       done ? el("div", { class: "big-ok" }, icon("check")) : null,
       el("h2", { id: "screen-heading", tabindex: "-1", class: "question-text" }, prompt.text),
-      Voice.canSpeak(locale())
+      Voice.canSpeak(locale(), prompt.text)
         ? button(t("listen_again"), "speaker", { id: "listen", class: "quiet", onclick: () => Voice.speak(prompt.text, locale()) })
         : el("p", { class: "small" }, t("no_voice"))));
     if (prompt.proposed_by === "ai") out.push(notice("warn", "warning", el("p", {}, t("ai_suggested"))));
@@ -528,7 +528,7 @@
         el("span", { class: "tag " + (lyzr ? "ai" : "") }, t(lyzr ? "by_lyzr" : "by_template"))),
       el("p", {}, Content.tidy(state.lang, text)),
       el("p", { class: "small extra" }, t("extra_only")),
-      Voice.canSpeak(locale()) ? button(t("listen_again"), "speaker", { id: "listen-" + key, class: "quiet", onclick: () => Voice.speak(text, locale()) }) : null);
+      Voice.canSpeak(locale(), text) ? button(t("listen_again"), "speaker", { id: "listen-" + key, class: "quiet", onclick: () => Voice.speak(text, locale()) }) : null);
   }
 
   function schemeCard(match, index) {

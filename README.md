@@ -187,3 +187,7 @@ All eligibility verdicts, figures and risk scores come from `msme_credit/`. A la
 ## Folders
 
 `msme_credit/` core · `app/` dialog, store, service, agents, server · `web/` owner app, Cafe screen, benchmarks page · `eval/` benchmarks and sample statement · `tests/` · `docs/` spec, plan, [demo script](docs/DEMO_SCRIPT.md), [submission text](docs/SUBMISSION.md), [Lyzr agents](docs/lyzr_agents.md)
+
+## Recorded prompts
+
+The MP3 files in `web/audio/` were generated with `tools/make_audio.py` using Meta MMS text-to-speech models (`facebook/mms-tts-hin`, `-kan`, `-tam`, `-tel`), licensed CC BY-NC 4.0: non-commercial use only. Regenerate them after changing any question.

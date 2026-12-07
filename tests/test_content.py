@@ -31,5 +31,18 @@ class Translations(unittest.TestCase):
         self.assertEqual(json.loads(out.stdout), [])
 
 
+class Audio(unittest.TestCase):
+    def test_every_listed_clip_exists_and_matches_a_current_prompt(self):
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        from make_audio import sentences
+        with open(os.path.join(ROOT, "web", "audio", "manifest.json"), encoding="utf-8") as f:
+            manifest = json.load(f)
+        self.assertEqual(sorted(manifest), ["hi", "kn", "ta", "te"])
+        for lang, clips in manifest.items():
+            self.assertLessEqual(set(clips), set(sentences(lang)), lang)
+            for file in clips.values():
+                self.assertTrue(os.path.isfile(os.path.join(ROOT, "web", "audio", file)), file)
+
+
 if __name__ == "__main__":
     unittest.main()
