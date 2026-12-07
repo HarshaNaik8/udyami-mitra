@@ -677,6 +677,30 @@ class Hardening(Base):
         self.assertEqual(lines, ["POST /api/? 413", "GET /api/? 421", "POST /api/? 415"])
 
 
+class BehindProxy(Base):
+    def guess(self, pin, visitor):
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/api/cafe/login", method="POST",
+            data=json.dumps({"operator_id": "op1", "pin": pin}).encode(),
+            headers={"Content-Type": "application/json", "X-Forwarded-For": f"{visitor}, 10.0.0.1"})
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return response.status
+        except urllib.error.HTTPError as error:
+            with error:
+                return error.code
+
+    def test_one_visitor_does_not_lock_out_another(self):
+        self.server.trust_proxy = True
+        self.assertEqual([self.guess("00000000", "203.0.113.5") for _ in range(5)], [401] * 5)
+        self.assertEqual(self.guess(PIN, "203.0.113.5"), 429)
+        self.assertEqual(self.guess(PIN, "203.0.113.6"), 200)
+
+    def test_forwarded_header_is_ignored_without_a_proxy(self):
+        self.assertEqual([self.guess("00000000", f"203.0.113.{n}") for n in range(5)], [401] * 5)
+        self.assertEqual(self.guess(PIN, "203.0.113.99"), 429)
+
+
 class Entry(unittest.TestCase):
     def test_env_file_is_simple_and_existing_env_wins(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -716,7 +740,8 @@ class Entry(unittest.TestCase):
         chosen = entry.settings({"HOST": "0.0.0.0", "PORT": "9", "DB_PATH": "x.db", "DEMO_MODE": "0",
                                  "CAFE_OPERATOR_PIN": "11122233"})
         self.assertEqual(chosen, {"host": "0.0.0.0", "port": 9, "db_path": "x.db", "demo_mode": False,
-                                  "pin": "11122233", "pin_generated": False})
+                                  "pin": "11122233", "pin_generated": False, "trust_proxy": False})
+        self.assertTrue(entry.settings({"RENDER": "true"})["trust_proxy"])
         self.assertFalse(entry.settings({"DEMO_MODE": "false"})["demo_mode"])
         with mock.patch.object(entry.secrets, "randbelow", return_value=42) as drawn:
             self.assertEqual(entry.settings({})["pin"], "00000042")

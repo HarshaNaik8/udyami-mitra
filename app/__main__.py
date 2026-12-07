@@ -33,6 +33,8 @@ def settings(env) -> dict:
     pin = read("CAFE_OPERATOR_PIN")
     return {"host": read("HOST", "127.0.0.1"), "port": int(read("PORT", "8000")),
             "db_path": read("DB_PATH", "udyami.db"),
+            # set only behind a proxy that reports the visitor's address; Render sets RENDER itself
+            "trust_proxy": "true" in (read("RENDER").lower(), read("TRUST_PROXY").lower()),
             # demo mode shows the SIMULATED OTP in the reply, so anything unrecognised turns it off
             "demo_mode": read("DEMO_MODE", "1").lower() in ("1", "true", "yes", "on"),
             "pin": pin or f"{secrets.randbelow(10 ** 8):08d}", "pin_generated": not pin}
@@ -45,7 +47,8 @@ def main():
     store = Store(config["db_path"])
     service = CaseService(store, demo_mode=config["demo_mode"], agents=AgentHub.from_env(os.environ))
     try:
-        server = make_server(service, config["host"], config["port"], config["pin"])
+        server = make_server(service, config["host"], config["port"], config["pin"],
+                             trust_proxy=config["trust_proxy"])
     except ValueError as e:                                   # e.g. a PIN too short: say why, never the value
         store.close()
         raise SystemExit(f"Not starting: {e}") from None

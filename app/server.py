@@ -146,13 +146,14 @@ def _cafe_ticket(service, case_id):
 class Server(ThreadingHTTPServer):
     request_queue_size = 64
 
-    def __init__(self, address, service, operator_pin, web_root, sample_path):
+    def __init__(self, address, service, operator_pin, web_root, sample_path, trust_proxy=False):
         if len(operator_pin) < MIN_PIN:
             raise ValueError(f"the Cafe operator PIN must be at least {MIN_PIN} characters")
         if ":" in address[0]:
             self.address_family = socket.AF_INET6
         super().__init__(address, Handler)
         self.service, self.operator_pin = service, operator_pin
+        self.trust_proxy = trust_proxy
         self.web_root, self.sample_path = Path(web_root), Path(sample_path)
         self.allowed_hosts = allowed_hosts(*self.server_address[:2])
         self._pin_lock, self._pin_failures = threading.Lock(), {}     # client -> times of its wrong PINs
@@ -216,8 +217,8 @@ class Server(ThreadingHTTPServer):
 
 
 def make_server(service, host, port, operator_pin, web_root=ROOT / "web",
-                sample_path=ROOT / "eval" / "sample_statement.csv") -> Server:
-    return Server((host, port), service, operator_pin, web_root, sample_path)
+                sample_path=ROOT / "eval" / "sample_statement.csv", trust_proxy=False) -> Server:
+    return Server((host, port), service, operator_pin, web_root, sample_path, trust_proxy)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -344,15 +345,31 @@ class Handler(BaseHTTPRequestHandler):
             case ["cafe", "tickets", code] if code:
                 self._expect("/api/cafe/tickets/{code}", "GET")
                 operator = self._token("operator")
-                self.server.check_code(self.client_address[0], operator["operator_id"], code)
+                self.server.check_code(self._visitor(), operator["operator_id"], code)
                 return self.server.service.cafe_open(code, operator["operator_id"])
             case ["cafe", "tickets", code, "step"] if code:
                 self._expect("/api/cafe/tickets/{code}/step", "POST")
                 operator, step = self._token("operator"), _json_body(raw).get("step")
-                self.server.check_code(self.client_address[0], operator["operator_id"], code)
+                self.server.check_code(self._visitor(), operator["operator_id"], code)
                 # not stored for replay: a repeated step changes nothing, and the access checks must run every time
                 return self.server.service.cafe_step(code, operator["operator_id"], step)
         raise HttpError(404, "not_found", "no such route")
+
+    def _visitor(self):
+        """The address the rate limits count against.
+
+        Behind a proxy the socket address is the proxy's, so every visitor would share one lockout. The forwarded
+        address can be forged by someone calling the backend directly; that is no worse than guessing from many
+        addresses, which the limits across all clients already bound.
+        """
+        if self.server.trust_proxy:
+            forwarded = (self.headers.get("X-Nf-Client-Connection-Ip")
+                         or (self.headers.get("X-Forwarded-For") or "").split(",")[0]).strip()
+            try:
+                return str(ipaddress.ip_address(forwarded))
+            except ValueError:
+                pass
+        return self.client_address[0]
 
     def _expect(self, route, *methods):
         self.route = route
@@ -383,7 +400,7 @@ class Handler(BaseHTTPRequestHandler):
             raise HttpError(400, "bad_request", "operator_id must be 1-40 letters, digits, dots, dashes or underscores")
         if not isinstance(pin, str):
             raise HttpError(400, "bad_request", "pin must be a string")
-        self.server.check_pin(self.client_address[0], pin)
+        self.server.check_pin(self._visitor(), pin)
         service, token = self.server.service, secrets.token_urlsafe(32)
         now = service.clock()
         service.store.delete_expired_tokens(now)
