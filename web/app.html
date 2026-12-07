@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b5d4b">
+  <title>Udyami</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <a href="index.html" aria-label="Home"><img src="icon.svg" alt="" width="36" height="36"></a>
+    <div>
+      <h1 id="title">Udyami</h1>
+      <p id="tagline"></p>
+    </div>
+    <p id="badge" class="badge" role="status" hidden></p>
+  </header>
+  <nav id="nav" class="steps-nav" hidden></nav>
+  <main id="main"></main>
+  <div id="live" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+  <noscript><p>This app needs JavaScript.</p></noscript>
+  <script src="i18n.js"></script>
+  <script src="ui.js"></script>
+  <script src="voice.js"></script>
+  <script src="outbox.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

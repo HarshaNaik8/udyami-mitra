@@ -78,7 +78,7 @@ def local(reference):
 class Files(unittest.TestCase):
     def test_expected_files(self):
         for name in ("index.html", "app.js", "voice.js", "outbox.js", "i18n.js", "styles.css", "sw.js",
-                     "manifest.webmanifest", "icon.svg", "cafe.html", "cafe.js"):
+                     "manifest.webmanifest", "icon.svg", "app.html", "home.js", "home.css", "cafe.html", "cafe.js"):
             self.assertTrue((WEB / name).is_file(), name)
 
     def test_html_references_exist_and_are_cached(self):

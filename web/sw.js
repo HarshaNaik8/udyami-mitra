@@ -1,7 +1,7 @@
 // Caches the app shell only. Nothing under /api/ is ever read from or written to a cache.
 "use strict";
-const CACHE = "udyami-shell-v5";
-const SHELL = ["/", "/index.html", "/cafe.html", "/styles.css", "/i18n.js", "/ui.js", "/voice.js", "/outbox.js",
+const CACHE = "udyami-shell-v6";
+const SHELL = ["/", "/index.html", "/app.html", "/home.css", "/home.js", "/cafe.html", "/styles.css", "/i18n.js", "/ui.js", "/voice.js", "/outbox.js",
   "/app.js", "/cafe.js", "/manifest.webmanifest", "/icon.svg",
   "/benchmarks.html", "/benchmarks.js", "/benchmarks.json"];
 const WAIT_MS = 3000;

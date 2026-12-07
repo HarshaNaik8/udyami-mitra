@@ -4,28 +4,74 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b5d4b">
-  <title>Udyami</title>
+  <meta name="description" content="Udyami Mitra helps small business owners find the government loan scheme that fits them, in their own language.">
+  <title>Udyami Mitra: loan help for small businesses</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="home.css">
 </head>
-<body>
-  <header class="top">
-    <img src="icon.svg" alt="" width="36" height="36">
-    <div>
-      <h1 id="title">Udyami</h1>
-      <p id="tagline"></p>
+<body class="home">
+  <header class="home-top">
+    <a class="brand" href="index.html"><img src="icon.svg" alt="" width="36" height="36"><span>Udyami Mitra</span></a>
+    <div class="lang-pick">
+      <label id="h-lang-label" for="h-lang">Language</label>
+      <select id="h-lang"></select>
     </div>
-    <p id="badge" class="badge" role="status" hidden></p>
   </header>
-  <nav id="nav" class="steps-nav" hidden></nav>
-  <main id="main"></main>
+
+  <main id="home-main">
+    <section class="hero-home">
+      <p class="eyebrow" data-i18n="eyebrow">Loan help for small business owners</p>
+      <h1 data-i18n="headline">Find the right government loan for your shop, in your own language.</h1>
+      <p class="lead" data-i18n="lead">Talk or tap. Udyami Mitra checks MUDRA, PMEGP, Stand-Up India and CGTMSE, shows the rule behind every answer, and nothing is shared without your approval.</p>
+      <div class="cta">
+        <a class="btn primary big" id="start" href="app.html"><span data-i18n="start">Start now</span></a>
+        <button type="button" class="btn big" id="how-btn" data-i18n="how_link">How it works</button>
+      </div>
+      <p class="small" data-i18n="free_note">Free to use. Works on a basic phone. No sign-up needed.</p>
+    </section>
+
+    <section id="how" class="band">
+      <h2 data-i18n="how_title">How it works</h2>
+      <ol class="how">
+        <li><span class="num">1</span><div><h3 data-i18n="s1_t">Tell us about your business</h3><p data-i18n="s1_d">Answer a few simple questions by voice or by tapping.</p></div></li>
+        <li><span class="num">2</span><div><h3 data-i18n="s2_t">You give consent</h3><p data-i18n="s2_d">You choose exactly what we may look at. You can say no to any part.</p></div></li>
+        <li><span class="num">3</span><div><h3 data-i18n="s3_t">See your matches</h3><p data-i18n="s3_d">Each scheme shows why it fits, with its rule and source. Where sources disagree, we say so.</p></div></li>
+        <li><span class="num">4</span><div><h3 data-i18n="s4_t">You approve, then it goes</h3><p data-i18n="s4_d">Only you can approve sending your file. A JanAI Cafe helper can assist but never approve.</p></div></li>
+      </ol>
+    </section>
+
+    <section class="band alt">
+      <h2 data-i18n="trust_title">Built to be trusted</h2>
+      <div class="grid">
+        <div class="card"><h3 data-i18n="t1_t">Five languages</h3><p data-i18n="t1_d">English, Hindi, Kannada, Tamil and Telugu.</p></div>
+        <div class="card"><h3 data-i18n="t2_t">Cited answers</h3><p data-i18n="t2_d">Every eligibility claim names its rule and source.</p></div>
+        <div class="card"><h3 data-i18n="t3_t">You stay in control</h3><p data-i18n="t3_d">Nothing is shared or submitted without your own approval.</p></div>
+        <div class="card"><h3 data-i18n="t4_t">Works offline</h3><p data-i18n="t4_d">Your answers are kept and sent when the network returns.</p></div>
+      </div>
+    </section>
+
+    <section class="band">
+      <h2 data-i18n="who_title">Who are you?</h2>
+      <div class="grid two">
+        <a class="card link" href="app.html"><h3 data-i18n="w1_t">I own a business</h3><p data-i18n="w1_d">Start your loan check. No account needed.</p><span class="go" data-i18n="w1_go">Start</span></a>
+        <a class="card link" href="cafe.html"><h3 data-i18n="w2_t">I am a JanAI Cafe operator</h3><p data-i18n="w2_d">Log in with your operator ID and PIN to help an owner.</p><span class="go" data-i18n="w2_go">Operator login</span></a>
+      </div>
+    </section>
+
+    <section class="band notice-band">
+      <p><span class="tag sim">DEMO</span> <span data-i18n="demo_note">This is a prototype. Bank submission, SMS and e-KYC are simulated and labelled. Eligibility is guidance, not a bank decision: confirm with your bank.</span></p>
+    </section>
+  </main>
+
+  <footer class="home-foot">
+    <p><span data-i18n="foot_team">Team doom, KLE Technological University, Hubballi. GAVS Hackathon, PS 3.2.</span></p>
+    <p><a href="benchmarks.html" data-i18n="bench">Test results</a> · github.com/HarshaNaik8/udyami-mitra · <a href="cafe.html" data-i18n="w2_go">Operator login</a></p>
+  </footer>
   <div id="live" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
-  <noscript><p>This app needs JavaScript.</p></noscript>
+  <noscript><p class="center">English: open <a href="app.html">the app</a>.</p></noscript>
   <script src="i18n.js"></script>
-  <script src="ui.js"></script>
-  <script src="voice.js"></script>
-  <script src="outbox.js"></script>
-  <script src="app.js"></script>
+  <script src="home.js"></script>
 </body>
 </html>
